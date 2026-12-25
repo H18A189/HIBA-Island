@@ -20,7 +20,7 @@ internal sealed class LrcLib
         BaseAddress = new Uri("https://lrclib.net/api/"),
         Timeout = TimeSpan.FromSeconds(10),
         MaxResponseContentBufferSize = 4 * 1024 * 1024,
-        DefaultRequestHeaders = { { "User-Agent", "HIBA-Island/0.3.2 (+https://github.com/H18A189/HIBA-Island)" } }
+        DefaultRequestHeaders = { { "User-Agent", "HIBA-Island/0.3.4 (+https://github.com/H18A189/HIBA-Island)" } }
     };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal record Entry(long Id, string? TrackName, string? ArtistName, string? AlbumName,

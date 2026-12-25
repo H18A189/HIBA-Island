@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using static HibaIsland.Views.Palette;
 
@@ -10,19 +9,34 @@ internal sealed partial class Scenes
     private FrameworkElement MusicView(int width, bool tall, bool expanded)
     {
         var music = Modules.Music;
-        var card = Box(null, width, expanded ? 212 : tall ? 156 : 74, "Tile", 16);
+        var card = Box(null, width, expanded ? 516 : tall ? 156 : 74, "Tile", 16);
         card.BorderBrush = Brush("Edge");
         card.BorderThickness = new(1);
         var tint = new SolidColorBrush(Colors.Transparent);
+        var backdrop = new LinearGradientBrush(Color.FromRgb(28, 43, 62), Color.FromRgb(15, 20, 32), 30);
         var surface = new Grid();
-        card.Child = new Border { Background = tint, CornerRadius = new(16), Child = surface };
+        card.Child = new Border { Background = expanded ? backdrop : tint, CornerRadius = new(expanded ? 25 : 16), Child = surface };
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        double inner = expanded ? 310 : width - 26;
+        double inner = expanded ? 264 : width - 26;
         var cover = Box(null, tall ? 60 : 42, tall ? 60 : 42, "Inset");
         var source = Label("", inner - cover.Width - 10, 11);
         var title = Label("", source.Width, 15, "Ink", true);
         var artist = Label("", source.Width, 12);
-        var header = Row(10, cover, Col(1, source, title, artist));
+        FrameworkElement header;
+        if (expanded)
+        {
+            cover.Width = cover.Height = 248;
+            cover.CornerRadius = new(17);
+            source.Width = title.Width = artist.Width = inner;
+            title.FontSize = 21;
+            artist.FontSize = 15;
+            title.Foreground = Brushes.White;
+            source.Foreground = artist.Foreground = Brushes.WhiteSmoke;
+            source.Opacity = .68;
+            artist.Opacity = .8;
+            header = Col(8, Center(cover), Col(4, source, title, artist));
+        }
+        else header = Row(10, cover, Col(1, source, title, artist));
         var player = new ContextMenu();
         player.Opened += (_, _) => vm.SetPlayerPicker(true);
         player.Closed += (_, _) => vm.SetPlayerPicker(false);
@@ -53,7 +67,7 @@ internal sealed partial class Scenes
             if (music.Current == null) { music.Launch(); return; }
             vm.Events.Post(Notice.For(Modules["music"].Descriptor));
         }
-        surface.Children.Add(Button(new Border(), "Музыкальный плеер", Open, null));
+        if (!expanded) surface.Children.Add(Button(new Border(), "Музыкальный плеер", Open, null));
         var top = Button(header, expanded ? "Выбрать плеер" : "Яндекс Музыка", Open, null);
         top.Width = inner;
         var select = Mini("Sliders", "Выбрать плеер", OpenChooser, 30);
@@ -71,6 +85,12 @@ internal sealed partial class Scenes
         };
         var time = Text("", 11, "Muted");
         time.IsHitTestVisible = false;
+        if (expanded)
+        {
+            time.Foreground = Brushes.WhiteSmoke;
+            progress.Background = new SolidColorBrush(Color.FromArgb(56, 255, 255, 255));
+            fill.Background = Brushes.White;
+        }
         Button Command(string name, string label)
         {
             var b = Mini(name, label, () => music.Command(name), 30);
@@ -91,13 +111,11 @@ internal sealed partial class Scenes
             foreach (var label in new[] { source, title, artist }) label.Width -= 36;
             body = Col(0, Row(6, top, select));
         }
-        var hint = Label("", 372, 12, "Mint");
-        var verses = new StackPanel { Width = 382 };
-        var karaoke = Scroll(388, 108, verses);
-        int currentLine = -2;
-        Lyric[] lastLines = [];
-        string? lastPlain = null, lastTrack = null;
-        bool wasLoading = false;
+        var hint = Label("", 492, 13, "Mint", true);
+        var karaoke = expanded ? new KaraokeView() : null;
+        var message = Text("", 21, "Ink", true);
+        var retry = ActionButton("Повторить", music.RetryLyrics, 110);
+        var status = Center(Col(14, Center(message), Center(retry)));
         void Import()
         {
             if (music.Current is not { } track) return;
@@ -108,9 +126,20 @@ internal sealed partial class Scenes
         if (expanded)
         {
             var back = ActionButton("Назад", vm.State.Dismiss, 74);
-            var right = Col(8, hint, karaoke, Row(6, import,
-                ActionButton("Текст в Яндекс Музыке", music.Launch, 174), back));
-            surface.Children.Add(Center(Row(20, body, right)));
+            hint.Foreground = message.Foreground = Brushes.WhiteSmoke;
+            hint.Opacity = .82;
+            var lyrics = new Grid { Width = KaraokeView.ViewWidth, Height = KaraokeView.ViewHeight };
+            lyrics.Children.Add(karaoke!);
+            lyrics.Children.Add(status);
+            var heading = Ends(hint, back);
+            var right = Col(7, heading, lyrics, Row(8, import,
+                ActionButton("Текст в Яндекс Музыке", music.Launch, 174)));
+            var left = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(64, 0, 0, 0)),
+                CornerRadius = new(22), Width = 308, Height = 484, Child = Center(body)
+            };
+            surface.Children.Add(Center(Row(36, left, right)));
         }
         else surface.Children.Add(Center(body));
 
@@ -126,39 +155,7 @@ internal sealed partial class Scenes
             transform.ScaleX = length > 0 ? Math.Clamp(seconds / length, 0, 1) : 0;
             time.Text = track == null ? "" : (position ? Format(seconds) : "—") + " / " + (length > 0 ? Format(length) : "—");
             if (!expanded) return;
-            var lines = music.Lines;
-            int index = position ? Lyrics.Index(lines, seconds) : -1;
-            hint.Text = music.Feedback != "" ? music.Feedback : music.LoadingLyrics ? "Поиск текста…" :
-                music.PlainText.Length > 0 ? $"{music.LyricSource} · без синхронизации" :
-                lines.Length == 0 ? (music.LyricSource == "" ? "Караоке · текст не найден" : music.LyricSource) :
-                !position ? "Плеер не сообщает позицию" : $"Караоке · {music.LyricSource}";
-            if (currentLine == index && ReferenceEquals(lastLines, lines) && lastPlain == music.PlainText &&
-                lastTrack == track?.Id && wasLoading == music.LoadingLyrics) return;
-            lastPlain = music.PlainText;
-            lastTrack = track?.Id;
-            wasLoading = music.LoadingLyrics;
-            currentLine = index;
-            lastLines = lines;
-            verses.Children.Clear();
-            if (music.LoadingLyrics) return;
-            if (lines.Length == 0)
-            {
-                var text = Label(music.PlainText.Length > 0 ? music.PlainText : "Выберите LRC для текущего трека или откройте «Текст песни» в меню Яндекс Музыки.", 348, 14);
-                text.TextWrapping = TextWrapping.Wrap;
-                text.TextTrimming = TextTrimming.None;
-                karaoke.ScrollToTop();
-                verses.Children.Add(text);
-                return;
-            }
-            foreach (var (line, i) in lines.Select((line, i) => (line, i)).Skip(Math.Max(index - 1, 0)).Take(4))
-            {
-                var text = Label(line.Text, 350, i == index ? 17 : 13, i == index ? "Mint" : "Muted", i == index);
-                text.TextWrapping = TextWrapping.Wrap;
-                text.Margin = new(0, 3, 0, 3);
-                verses.Children.Add(text);
-            }
-            karaoke.ScrollToTop();
-            verses.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(130)));
+            karaoke!.Sync(position ? seconds : null);
         }
 
         void Refresh()
@@ -174,6 +171,24 @@ internal sealed partial class Scenes
             cover.Child = music.Cover == null ? Icon("Music", "Pink", 26) : null;
             cover.Background = music.Cover != null ? new ImageBrush(music.Cover) { Stretch = Stretch.UniformToFill } : Brush("Inset");
             tint.Color = music.Tint;
+            if (expanded)
+            {
+                static Color Shade(Color c, double f) => Color.FromRgb((byte)(13 + c.R*f),
+                    (byte)(17 + c.G*f), (byte)(25 + c.B*f));
+                var palette = music.Swatches;
+                var fallback = Color.FromRgb(66, 104, 151);
+                backdrop.GradientStops[0].Color = Shade(palette.FirstOrDefault(fallback), .32);
+                backdrop.GradientStops[1].Color = Shade(palette.Skip(1).FirstOrDefault(fallback), .11);
+                karaoke!.Document(music.Lines, music.PlainText);
+                bool hasText = karaoke.Count > 0 || karaoke.Plain;
+                status.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+                retry.Visibility = music.LyricError ? Visibility.Visible : Visibility.Collapsed;
+                message.Text = track == null ? "Нет активного трека" : music.LoadingLyrics ? "Загрузка текста…" :
+                    music.LyricError ? "Не удалось загрузить текст" : "Текст не найден";
+                hint.Text = music.Feedback != "" ? music.Feedback : !hasText ? "Текст песни" :
+                    karaoke.Plain ? $"Текст без синхронизации   ·   {music.LyricSource}" :
+                    $"Караоке   ·   {music.LyricSource}";
+            }
             import.IsEnabled = track != null;
             prev.IsEnabled = track?.Previous == true;
             next.IsEnabled = track?.Next == true;
@@ -184,7 +199,7 @@ internal sealed partial class Scenes
             seek.Cursor = track?.Seek == true ? Cursors.Hand : Cursors.Arrow;
             seek.ToolTip = track?.Seek == true ? "Перемотать" : "Перемотка недоступна";
             Tick();
-            clock.IsEnabled = track?.Playing == true && card.IsVisible;
+            clock.IsEnabled = track?.Playing == true && card.IsLoaded && card.IsVisible;
         }
         clock.Tick += (_, _) => Tick();
         card.Loaded += (_, _) => { music.Changed += Refresh; Refresh(); };

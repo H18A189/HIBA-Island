@@ -213,7 +213,21 @@ internal static partial class Program
             music.Import(sample, current.Id);
             Check(music.Lines.Length == 3, "Local LRC import");
             await Task.Delay(200);
+            var viewport = Descendants<KaraokeView>(stage).Single();
+            var preview = new[] { "Проба звука", "Вступление", "Начинается новая часть",
+                "Длинная строка переносится и оставляет место следующей", "Текущая строка по центру",
+                "Здесь продолжается куплет", "Плавный переход", "Завершение" };
+            viewport.Document(preview.Select((line, i) => new Lyric(i * 1000, line)).ToArray(), "");
+            viewport.Sync(4);
+            stage.UpdateLayout();
+            Save(island, "karaoke-fixture");
             Click(stage,"Назад");
+            await Task.Delay(520);
+            Click(stage, "Яндекс Музыка");
+            await Task.Delay(520);
+            Check(ReferenceEquals(viewport, Descendants<KaraokeView>(stage).Single()) && viewport.Count == 3,
+                "Reopening reuses karaoke scene and binds current document");
+            Click(stage, "Назад");
         }
         else Check(Descendants<TextBlock>(stage).Any(b => b.Text == music.Message), "Empty state");
         await Task.Delay(450);

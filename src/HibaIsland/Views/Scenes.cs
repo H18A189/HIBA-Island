@@ -13,6 +13,9 @@ internal sealed partial class Scenes(IslandViewModel vm)
     // Keep only the current layout. A theme, module or display change invalidates all its visuals.
     private readonly Dictionary<int, Scene> _pages = [];
     private Scene? _compact;
+    private Scene? _music;
+    internal double MusicScale { get; set; } = 1;
+    internal const double MusicWidth = 1000, MusicHeight = 526;
     private Scene _notch = null!;
     private bool _timed;
 
@@ -20,6 +23,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
     {
         _notch = new(Face(prefs.NotchWidth, prefs.NotchHeight, ColorOf(prefs.NotchColor)), prefs.NotchWidth, prefs.NotchHeight, Math.Min(prefs.NotchHeight * .8, 18), true);
         _compact = null;
+        _music = null;
         _pages.Clear();
     }
 
@@ -121,7 +125,11 @@ internal sealed partial class Scenes(IslandViewModel vm)
         if (vm.State.Current is { } notice)
         {
             if (notice.Panel == "music" && vm.Systems != null)
-                return new(MusicView(750, true, true), 788, 240, 30);
+                return _music ??= new(new Viewbox
+                {
+                    Child = new Grid { Width = MusicWidth, Height = MusicHeight,
+                        Children = { Center(MusicView(990, true, true)) } }
+                }, MusicWidth * MusicScale, MusicHeight * MusicScale, 30 * MusicScale);
             return notice.Panel is { } panel && vm.Systems != null ? SystemPanel(panel) : Contextual(notice);
         }
         if (vm.State.Mode == Mode.Compact)

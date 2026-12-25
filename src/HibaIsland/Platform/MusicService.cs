@@ -44,7 +44,10 @@ internal sealed class MusicService
     public string PlainText { get; private set; } = "";
     internal string LyricSource { get; private set; } = "";
     internal bool LoadingLyrics => _lookup != null;
+    internal bool LyricError { get; private set; }
+    private long _missingSince;
     private readonly LrcLib _library = new();
+    private readonly Func<Song, CancellationToken, Task<SongText>> _lookupOnline;
     private CancellationTokenSource? _lookup;
     private Song? _requested;
     private bool _imported;
@@ -56,9 +59,10 @@ internal sealed class MusicService
     public event Action? Changed;
 
     private readonly string _lyricsFolder;
-    public MusicService(string lyricsFolder)
+    public MusicService(string lyricsFolder, Func<Song, CancellationToken, Task<SongText>>? lookup = null)
     {
         _lyricsFolder = lyricsFolder;
+        _lookupOnline = lookup ?? _library.Lookup;
         _timer.Tick += (_, _) => Read();
     }
 
@@ -95,6 +99,7 @@ internal sealed class MusicService
     private void ResetTrack()
     {
         CancelLookup();
+        LyricError = false;
         _imported = false;
         LyricSource = "";
         Current = null;
@@ -115,23 +120,35 @@ internal sealed class MusicService
         _retry = default;
     }
 
-    private async void LoadLyrics(Song song)
+    internal void RetryLyrics()
     {
-        if (_imported || (_requested == song && (_lookup != null || _retry > DateTime.UtcNow))) return;
+        if (!LyricError || _requested == null || LoadingLyrics) return;
+        _retry = default;
+        LoadLyrics(_requested);
+        Changed?.Invoke();
+    }
+
+    internal async void LoadLyrics(Song song)
+    {
+        // ResetTrack owns document lifetime. Timeline jitter, hiding the window and
+        // repeated metadata events must not discard an already resolved document.
+        if (_imported || Lines.Length > 0 || PlainText.Length > 0) return;
+        if (_requested is { } previous && (previous == song || song.Duration == 0) &&
+            (_lookup != null || _retry > DateTime.UtcNow)) return;
         CancelLookup();
+        LyricError = false;
         _requested = song;
         _retry = DateTime.MaxValue;
         using var request = new CancellationTokenSource();
         _lookup = request;
-        Lines = [];
-        PlainText = LyricSource = "";
+        LyricSource = "";
         try
         {
             var local = await Task.Run(() => Lyrics.Find(_lyricsFolder, song.Artist, song.Title), request.Token);
             if (request != _lookup) return;
             var found = local.Timed.Length > 0 || local.Plain.Length > 0
                 ? new SongText(local.Timed, local.Plain, "Локальный файл")
-                : await _library.Lookup(song, request.Token);
+                : await _lookupOnline(song, request.Token);
             if (request != _lookup) return;
             (Lines, PlainText, LyricSource) = found;
         }
@@ -140,6 +157,7 @@ internal sealed class MusicService
         {
             if (request != _lookup) return;
             LyricSource = "LRCLIB недоступен";
+            LyricError = true;
             _retry = DateTime.UtcNow.AddMinutes(1);
         }
         finally
@@ -188,6 +206,13 @@ internal sealed class MusicService
     internal static int Rank(bool yandex, bool playing, bool system) =>
         (yandex ? 4 : 0) + (playing ? 2 : 0) + (system ? 1 : 0);
 
+    private bool HoldMissingMetadata()
+    {
+        if (Current == null) return false;
+        if (_missingSince == 0) _missingSince = Environment.TickCount64;
+        return Environment.TickCount64 - _missingSince < 3500;
+    }
+
     private async void Read()
     {
         if (!_visible) return;
@@ -228,6 +253,8 @@ internal sealed class MusicService
             var best = options.Where(x => _manual != null ? Equals(x.Player.Session, _manual) : x.Player.Yandex)
                 .OrderByDescending(x => !string.IsNullOrWhiteSpace(x.Meta?.Title))
                 .ThenByDescending(x => Rank(x.Player.Yandex, x.Player.Playing, Equals(x.Player.Session, system))).FirstOrDefault();
+            if ((best.Player == null || string.IsNullOrWhiteSpace(best.Meta?.Title)) &&
+                (best.Player == null || Equals(Selected?.Session, best.Player.Session)) && HoldMissingMetadata()) return;
             Watch(best.Player);
             if (best.Player == null || best.Meta == null || string.IsNullOrWhiteSpace(best.Meta.Title) ||
                 best.Player.Session.GetPlaybackInfo()?.PlaybackStatus == Status.Stopped)
@@ -243,16 +270,29 @@ internal sealed class MusicService
             if (key != Current?.Id) ResetTrack();
             var info = s.GetPlaybackInfo();
             var c = info.Controls;
-            var t = s.GetTimelineProperties();
-            var start = t?.StartTime ?? TimeSpan.Zero;
-            var end = t?.EndTime ?? TimeSpan.Zero;
+            GlobalSystemMediaTransportControlsSessionTimelineProperties? t;
+            try { t = s.GetTimelineProperties(); }
+            catch (Exception) { t = null; }
+            var old = Current;
+            var start = t?.StartTime ?? old?.Start ?? TimeSpan.Zero;
+            var end = t != null && t.EndTime > start ? t.EndTime : old?.End ?? start;
+            bool missingPosition = t == null || (t.LastUpdatedTime <= DateTimeOffset.UnixEpoch && t.Position <= start);
+            var pos = t?.Position ?? start;
+            var stamp = t?.LastUpdatedTime ?? default;
+            if (missingPosition && old != null)
+            {
+                var now = DateTimeOffset.UtcNow;
+                pos = start + TimeSpan.FromSeconds(old.Seconds(now));
+                stamp = old.Stamp > DateTimeOffset.UnixEpoch || pos > start ? now : default;
+            }
             var min = t?.MinSeekTime ?? start;
             var max = t?.MaxSeekTime ?? end;
             if (max == TimeSpan.Zero && end > start) max = end;
             Current = new(key, m.Title, m.Artist, info.PlaybackStatus == Status.Playing,
                 c.IsPlayEnabled || c.IsPlayPauseToggleEnabled, c.IsPauseEnabled || c.IsPlayPauseToggleEnabled, c.IsPreviousEnabled, c.IsNextEnabled,
                 c.IsPlaybackPositionEnabled && end > start && min < end && max > start && max > min,
-                start, end, t?.Position ?? start, t?.LastUpdatedTime ?? default, info.PlaybackRate ?? 1, min, max);
+                start, end, pos, stamp, info.PlaybackRate ?? 1, min, max);
+            _missingSince = 0;
             Message = "";
             LoadLyrics(new(m.Artist ?? "", m.Title, m.AlbumTitle ?? "", (int)Math.Round(Current.Duration)));
             Changed?.Invoke();
@@ -272,6 +312,7 @@ internal sealed class MusicService
         catch (Exception ex)
         {
             if (version != _generation) return;
+            if (!readingCover && HoldMissingMetadata()) return;
             if (!readingCover) { ResetTrack(); Message = "Медиаданные недоступны"; }
             else { _coverId = Current?.Id; Feedback = "Обложка недоступна"; }
             Diagnostics.Report(ex);
@@ -361,6 +402,7 @@ internal sealed class MusicService
             var lines = Lyrics.Load(path);
             CancelLookup();
             _imported = true;
+            LyricError = false;
             Lines = lines;
             PlainText = Feedback = "";
             LyricSource = "Импорт LRC";

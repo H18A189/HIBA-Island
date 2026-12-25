@@ -29,6 +29,7 @@ public partial class IslandWindow : Window
     private nint _previousFocus;
     private bool _editing;
     private Display _display = null!;
+    private Action<bool>? _sizeHost;
 
     public bool ManuallyHidden => _hidden;
     internal bool Animating => _motion.IsRunning;
@@ -346,11 +347,21 @@ public partial class IslandWindow : Window
                 work.Left, _display.Bounds.Top, work.Right, work.Bottom) };
         }
         _activeInset = prefs.IdleEnabled ? prefs.Offset + extra / dpi : 0;
+        _scenes.MusicScale = Math.Clamp(Math.Min((work.Width - 32) / (px * Scenes.MusicWidth),
+            (work.Height - (prefs.Offset + 12) * dpi) / (px * (Scenes.MusicHeight + 12))), .01, 1);
         EdgeGrip.Width = prefs.NotchWidth * scale;
         EdgeGrip.Height = Math.Min(prefs.NotchHeight * scale, _activeInset + (prefs.AtBottom ? 5 : 0));
-        Desktop.Place(_handle, placement, width, (int)Math.Ceiling(252 * px + (6 + _activeInset) * dpi),
-            prefs.IdleEnabled ? 0 : (int)Math.Round(prefs.Offset * dpi), prefs.AtBottom);
         FinishMotion();
+        bool? large = null;
+        _sizeHost = music =>
+        {
+            if (large == music) return;
+            large = music;
+            double height = music ? Math.Max(252, Scenes.MusicHeight * _scenes.MusicScale + 12) : 252;
+            int w = music ? Math.Max(width, (int)Math.Ceiling(Scenes.MusicWidth * _scenes.MusicScale * px) + 32) : width;
+            Desktop.Place(_handle, placement, w, (int)Math.Ceiling(height * px + (6 + _activeInset) * dpi),
+                prefs.IdleEnabled ? 0 : (int)Math.Round(prefs.Offset * dpi), prefs.AtBottom);
+        };
         _target = _scenes.Create();
         ShowScene(_target);
         ScheduleCollapse();
@@ -415,6 +426,7 @@ public partial class IslandWindow : Window
 
     private void Transition(Scene next)
     {
+        if (_vm.State.Current?.Panel == "music") _sizeHost?.Invoke(true);
         _target = next;
         if (!IsVisible || !SystemParameters.ClientAreaAnimation)
         {
@@ -490,6 +502,7 @@ public partial class IslandWindow : Window
 
     private void ShowScene(Scene scene)
     {
+        if (!_closed) _sizeHost?.Invoke(_vm.State.Current?.Panel == "music");
         ResizeGlass(scene.Width, scene.Height, scene.Radius, scene.Idle ? 1 : 0);
         UpdateGrip(scene);
         if (Layer.Children.Count == 0 || Layer.Children[0] != scene.Content) Mount(scene);

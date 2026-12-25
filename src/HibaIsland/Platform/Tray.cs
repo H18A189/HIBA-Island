@@ -27,7 +27,7 @@ internal sealed class Tray : IDisposable
         _visibility = _menu.Items.Add("Скрыть панель", null, (_, _) => hide());
         _menu.Items.Add("Выход", null, (_, _) => exit());
         _art = CreateIcon();
-        _icon = new Forms.NotifyIcon { Icon = _art, Text = "HIBA Island  •  V0.3.2 Music Glow", ContextMenuStrip = _menu, Visible = true };
+        _icon = new Forms.NotifyIcon { Icon = _art, Text = "HIBA Island  •  V0.3.4 Karaoke", ContextMenuStrip = _menu, Visible = true };
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) hide(); };
     }
 
