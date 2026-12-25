@@ -119,7 +119,11 @@ internal sealed partial class Scenes(IslandViewModel vm)
         DetachPanel();
         if (vm.State.Mode == Mode.Idle) return _notch;
         if (vm.State.Current is { } notice)
+        {
+            if (notice.Panel == "music" && vm.Systems != null)
+                return new(MusicView(750, true, true), 788, 240, 30);
             return notice.Panel is { } panel && vm.Systems != null ? SystemPanel(panel) : Contextual(notice);
+        }
         if (vm.State.Mode == Mode.Compact)
         {
             bool timed = vm.Systems?.Power.Scheduled != null;
@@ -211,9 +215,9 @@ internal sealed partial class Scenes(IslandViewModel vm)
     {
         try
         {
+            if (tile.Id == "music" && vm.Systems != null) return MusicView(w, tall, false);
             FrameworkElement text = tile.Live ? LiveCard(tile, w, tall) : (tile.Id, tall) switch
             {
-                ("music", true) => Music(w),
                 ("network", false) => Metric(tile),
                 _ => Generic(tile, tall, w)
             };
@@ -310,20 +314,5 @@ internal sealed partial class Scenes(IslandViewModel vm)
         if (tall) return Col(12, head, Field("Caption", 15, w - 26, true), Field("Info", 12, w - 26));
         return Row(10, Box(Icon(tile.Icon, tile.Accent), 38, 40, "Inset"),
             Col(3, Text(tile.Title, 15, "Ink", true), Field("Caption", 12, w - 75)));
-    }
-
-    private static FrameworkElement Music(int w)
-    {
-        var rings = new Grid();
-        for (int i = 0; i < 8; i++)
-            rings.Children.Add(new Ellipse { Width = 48 - 6 * i, Height = 48 - 6 * i,
-                Stroke = new SolidColorBrush(ColorOf("#D9ECB894")), StrokeThickness = 1.1 });
-        var art = Box(rings, 65, 65, "Inset");
-        art.Background = new LinearGradientBrush(ColorOf("#A35579"), ColorOf("#141A33"), 12);
-        var header = Row(12, art, Col(2, Text("Яндекс Музыка", 12, "Muted"),
-            Text("Instant Crush", 17, "Ink", true), Text("Daft Punk", 13, "Muted")));
-        var transport = Row(19, Icon("Previous", "Muted", 19),
-            Box(Icon("Pause", "OnAccent", 18), 30, 30, "Ink", 16), Icon("Next", "Muted", 19));
-        return Col(13, header, Bar(.397, w - 26, 4), Ends(transport, Text("2:14 / 5:37", 13, "Muted")));
     }
 }

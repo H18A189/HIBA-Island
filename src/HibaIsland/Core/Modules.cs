@@ -32,7 +32,7 @@ public static class Catalog
 {
     public static readonly Tile[] All =
     [
-        new("music", "Яндекс Музыка", "Instant Crush", "Daft Punk   •   2:14 / 5:37", "Music", "Pink", TileSize.Large, 268),
+        new("music", "Яндекс Музыка", "", "", "Music", "Pink", TileSize.Large, 268, true),
         new("vpn", "Happ VPN", "Нидерланды", "Пример подключения к серверу в Нидерландах", "Shield", "Mint", Width: 230),
         new("chat", "ChatGPT", "Быстрый запрос", "Поле запроса появится в V0.3", "Stars", "Ink", Width: 230),
         new("weather", "Погода", "Симферополь", "Симферополь   •   +4°   •   Переменная облачность", "Weather", "Amber", Width: 230),

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- WPF owns DPI startup via the native manifest. WinForms supplies only the tray and Screen. -->
@@ -11,9 +11,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>HibaIsland</AssemblyName>
     <RootNamespace>HibaIsland</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.3.1</Version>
     <Product>HIBA Island</Product>
-    <Description>HIBA Island • Notch Mode</Description>
+    <Description>HIBA Island • Music</Description>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />

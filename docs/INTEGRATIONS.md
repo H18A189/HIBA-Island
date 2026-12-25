@@ -16,13 +16,20 @@
 | Заметки | [System.Text.Json](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/how-to) и замена файла через временный | Проверены клавиатура, создание, правка, поиск, закрепление, восстановление из локального файла и черновика |
 | Буфер обмена | [AddClipboardFormatListener](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-addclipboardformatlistener), [форматы Windows](https://learn.microsoft.com/en-us/windows/desktop/dataxchg/clipboard-formats), [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) | По умолчанию слушателя нет. После согласия только новые CF_UNICODETEXT до 16 384 символов. Пропускаются неизвестные и исключённые владельцы, свои копии, ExcludeClipboardContentFromMonitorProcessing и запрет CanIncludeInClipboardHistory. Тестировали синтетические записи и приватный режим без сбора реального буфера |
 
+## V0.3.1 Music
+
+Источник — [Windows GSMTC](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager). [Сессия](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssession) предоставляет свойства трека, Thumbnail, PlaybackInfo и TimelineProperties. Подход с отдельной обработкой метаданных, обложки и временной шкалы сопоставим с [Wallpaper Engine](https://docs.wallpaperengine.io/en/web/audio/media.html).
+
+В Windows 10 22H2 проверена одна сессия настольного клиента 5.128.0.0. На паузе доступны название, исполнитель, картинка, позиция, длительность и флаги команд. Реальные действия и смена композиции не инициировались. Запущенный Яндекс Браузер не опубликовал активную сессию. SourceAppUserModelId браузера не доказывает источник сайта. При отсутствии явного признака Яндекс Музыки доступен ручной выбор сессии. Клиент обнаруживается по процессу, запуск проверяет стандартный путь установки в LocalAppData.
+
+[Справка Яндекс Музыки](https://yandex.ru/support/music/ru/listening-and-settings/player-functions) описывает «Текстомузыку» в самом плеере. Официальный интерфейс экспорта синхронизированных строк для стороннего приложения не подтверждён. Используются только LRC по выбору пользователя. Нет доступа к аккаунту, токенам, браузерным профилям и сторонним базам текстов.
+
 ## Следующие этапы
 
 Предварительные направления по ТЗ. Перед реализацией требуется отдельная проверка каждого интерфейса и минимальное чтение без изменений.
 
 | Этап | Модуль | Сейчас | Проверить на этапе модуля |
 | --- | --- | --- | --- |
-| 0.3 | Яндекс Музыка | Демо | [Windows Media Sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager), плеер и браузер |
 | 0.3 | Погода | Демо | Условия [Open-Meteo](https://open-meteo.com/en/docs), Симферополь, Europe/Moscow, кеш и время обновления |
 | 0.3 | Яндекс | Запланирован | [Поиск в браузере](https://yandex.ru/search/) с кодированием запроса |
 | 0.3 | Календарь | Запланирован | Локальные события и ICS, позднее отдельный OAuth |

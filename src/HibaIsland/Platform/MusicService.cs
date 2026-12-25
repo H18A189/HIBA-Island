@@ -1,0 +1,280 @@
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+using Windows.Media.Control;
+using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
+using Manager = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager;
+using Status = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+
+namespace HibaIsland.Platform;
+
+internal record Player(Session Session, string Id, string Name, bool Yandex, bool Playing);
+internal record Track(string Id, string Title, string Artist, bool Playing, bool Play, bool Pause,
+    bool Previous, bool Next, bool Seek, TimeSpan Start, TimeSpan End, TimeSpan Position,
+    DateTimeOffset Stamp, double Rate, TimeSpan Min, TimeSpan Max)
+{
+    internal double Duration => Math.Max(0, (End - Start).TotalSeconds);
+    internal double Seconds(DateTimeOffset now)
+    {
+        double seconds = (Position - Start).TotalSeconds;
+        if (Playing && Stamp > DateTimeOffset.UnixEpoch)
+            seconds += Math.Max(0, (now - Stamp).TotalSeconds) * Rate;
+        return Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue);
+    }
+    internal long SeekTicks(double ratio) => Math.Clamp(
+        Start.Ticks + (long)((End - Start).Ticks * Math.Clamp(ratio, 0, 1)),
+        Math.Max(Start.Ticks, Min.Ticks), Math.Min(End.Ticks, Max.Ticks));
+}
+
+internal sealed class MusicService
+{
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private Manager? _manager;
+    private Session? _manual;
+    private bool _visible, _busy, _queued;
+    private int _generation;
+    private string? _coverId;
+    public Player[] Players { get; private set; } = [];
+    public Player? Selected { get; private set; }
+    public bool Auto => _manual == null;
+    public Track? Current { get; private set; }
+    public BitmapSource? Cover { get; private set; }
+    public Color Tint { get; private set; }
+    public string Message { get; private set; } = "Подключение к Windows…";
+    public string Feedback { get; private set; } = "";
+    public Lyric[] Lines { get; private set; } = [];
+    public event Action? Changed;
+
+    public MusicService() => _timer.Tick += (_, _) => Read();
+
+    public void Show(bool visible)
+    {
+        if (_visible == visible) return;
+        _visible = visible;
+        _generation++;
+        if (visible) { _timer.Start(); Read(); }
+        else
+        {
+            _timer.Stop();
+            Watch(null);
+            if (_manager != null)
+            {
+                _manager.SessionsChanged -= Sessions;
+                _manager.CurrentSessionChanged -= Focus;
+                _manager = null;
+            }
+        }
+    }
+
+    public void Stop()
+    {
+        Show(false);
+        _manual = null;
+        Players = [];
+        ResetTrack();
+    }
+
+    private void ResetTrack()
+    {
+        Current = null;
+        Lines = [];
+        _coverId = null;
+        Cover = null;
+        Tint = Colors.Transparent;
+        Feedback = "";
+    }
+
+    private void Watch(Player? player)
+    {
+        var old = Selected?.Session;
+        Selected = player;
+        if (Equals(old, player?.Session)) return;
+        if (old != null)
+        {
+            old.MediaPropertiesChanged -= Metadata;
+            old.PlaybackInfoChanged -= Playback;
+            old.TimelinePropertiesChanged -= Timeline;
+        }
+        if (player == null) return;
+        player.Session.MediaPropertiesChanged += Metadata;
+        player.Session.PlaybackInfoChanged += Playback;
+        player.Session.TimelinePropertiesChanged += Timeline;
+    }
+
+    private void Schedule() => _dispatcher.InvokeAsync(Read, DispatcherPriority.Background);
+    private void Sessions(Manager sender, SessionsChangedEventArgs args) => Schedule();
+    private void Focus(Manager sender, CurrentSessionChangedEventArgs args) => Schedule();
+    private void Metadata(Session sender, MediaPropertiesChangedEventArgs args) =>
+        _dispatcher.InvokeAsync(() => { _coverId = null; Read(); });
+    private void Playback(Session sender, PlaybackInfoChangedEventArgs args) => Schedule();
+    private void Timeline(Session sender, TimelinePropertiesChangedEventArgs args) => Schedule();
+
+    internal static bool IsYandex(string id, string? subtitle)
+    {
+        var key = id.ToLowerInvariant().Replace(" ", "").Replace(".", "");
+        return key.Contains("yandexmusic") || key.Contains("яндексмузыка") || key.Contains("ruyandexdesktopmusic") ||
+            subtitle?.Contains("music.yandex.", StringComparison.OrdinalIgnoreCase) == true ||
+            subtitle is "Яндекс Музыка" or "Yandex Music";
+    }
+
+    internal static int Rank(bool yandex, bool playing, bool system) =>
+        (yandex ? 4 : 0) + (playing ? 2 : 0) + (system ? 1 : 0);
+
+    private async void Read()
+    {
+        if (!_visible) return;
+        if (_busy) { _queued = true; return; }
+        _busy = true;
+        int version = _generation;
+        bool readingCover = false;
+        try
+        {
+            if (_manager == null)
+            {
+                var manager = await Manager.RequestAsync();
+                if (version != _generation) return;
+                _manager = manager;
+                manager.SessionsChanged += Sessions;
+                manager.CurrentSessionChanged += Focus;
+            }
+            var system = _manager.GetCurrentSession();
+            var options = new List<(Player Player, GlobalSystemMediaTransportControlsSessionMediaProperties? Meta)>();
+            foreach (var session in _manager.GetSessions())
+            {
+                try
+                {
+                    var status = session.GetPlaybackInfo()?.PlaybackStatus;
+                    if (status == Status.Closed) continue;
+                    var id = session.SourceAppUserModelId;
+                    var meta = await session.TryGetMediaPropertiesAsync();
+                    if (version != _generation) return;
+                    bool yandex = IsYandex(id, meta?.Subtitle);
+                    var name = yandex ? "Яндекс Музыка" : id.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? id[..^4] : id;
+                    options.Add((new(session, id, name, yandex, status == Status.Playing), meta));
+                }
+                catch (Exception) { /* Session closed between enumeration and metadata read. */ }
+            }
+            if (version != _generation) return;
+            Players = options.Select(p => p.Player).ToArray();
+            if (_manual != null && !Players.Any(p => Equals(p.Session, _manual))) _manual = null;
+            var best = options.Where(x => _manual != null ? Equals(x.Player.Session, _manual) : x.Player.Yandex)
+                .OrderByDescending(x => !string.IsNullOrWhiteSpace(x.Meta?.Title))
+                .ThenByDescending(x => Rank(x.Player.Yandex, x.Player.Playing, Equals(x.Player.Session, system))).FirstOrDefault();
+            Watch(best.Player);
+            if (best.Player == null || best.Meta == null || string.IsNullOrWhiteSpace(best.Meta.Title) ||
+                best.Player.Session.GetPlaybackInfo()?.PlaybackStatus == Status.Stopped)
+            {
+                ResetTrack();
+                Message = best.Player != null || YandexPlayer.Running(out _) ? "Нет активного трека" : "Открыть Яндекс Музыку";
+                Changed?.Invoke();
+                return;
+            }
+            var s = best.Player.Session;
+            var m = best.Meta;
+            var key = string.Join("\n", best.Player.Id, m.Title, m.Artist, m.AlbumTitle, m.TrackNumber);
+            if (key != Current?.Id) ResetTrack();
+            var info = s.GetPlaybackInfo();
+            var c = info.Controls;
+            var t = s.GetTimelineProperties();
+            var start = t?.StartTime ?? TimeSpan.Zero;
+            var end = t?.EndTime ?? TimeSpan.Zero;
+            var min = t?.MinSeekTime ?? start;
+            var max = t?.MaxSeekTime ?? end;
+            if (max == TimeSpan.Zero && end > start) max = end;
+            Current = new(key, m.Title, m.Artist, info.PlaybackStatus == Status.Playing,
+                c.IsPlayEnabled || c.IsPlayPauseToggleEnabled, c.IsPauseEnabled || c.IsPlayPauseToggleEnabled, c.IsPreviousEnabled, c.IsNextEnabled,
+                c.IsPlaybackPositionEnabled && end > start && min < end && max > start && max > min,
+                start, end, t?.Position ?? start, t?.LastUpdatedTime ?? default, info.PlaybackRate ?? 1, min, max);
+            Message = "";
+            Changed?.Invoke();
+            if (_coverId != key && m.Thumbnail != null)
+            {
+                readingCover = true;
+                using var stream = await m.Thumbnail.OpenReadAsync();
+                if (version != _generation || stream.Size > 12_000_000) return;
+                using var input = stream.AsStreamForRead();
+                var result = await Task.Run(() => Artwork(input));
+                if (version != _generation) return;
+                (Cover, Tint) = result;
+                _coverId = key;
+                Changed?.Invoke();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (version != _generation) return;
+            if (!readingCover) { ResetTrack(); Message = "Медиаданные недоступны"; }
+            else { _coverId = Current?.Id; Feedback = "Обложка недоступна"; }
+            Diagnostics.Report(ex);
+            Changed?.Invoke();
+        }
+        finally
+        {
+            _busy = false;
+            if (_queued) { _queued = false; Schedule(); }
+        }
+    }
+
+    internal static (BitmapSource, Color) Artwork(Stream stream)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.DecodePixelWidth = 180;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        var pixels = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var data = new byte[pixels.PixelWidth * pixels.PixelHeight * 4];
+        pixels.CopyPixels(data, pixels.PixelWidth * 4, 0);
+        long r = 0, g = 0, b = 0, n = 0;
+        for (int i = 0; i < data.Length; i += 16)
+        {
+            if (data[i+3] < 128) continue;
+            b += data[i]; g += data[i+1]; r += data[i+2]; n++;
+        }
+        return (image, n == 0 ? Colors.Transparent : Color.FromArgb(62, (byte)(r/n), (byte)(g/n), (byte)(b/n)));
+    }
+
+    public void Select(Player? player)
+    {
+        _manual = player?.Session;
+        _generation++;
+        Read();
+    }
+
+    public async void Command(string action, double ratio = 0)
+    {
+        if (!_visible || Selected?.Session is not { } session || Current is not { } track) return;
+        try
+        {
+            var info = session.GetPlaybackInfo();
+            bool ok = action switch
+            {
+                "Play" when track.Play && !info.Controls.IsPlayEnabled && info.PlaybackStatus == Status.Paused
+                    => await session.TryTogglePlayPauseAsync(),
+                "Pause" when track.Pause && !info.Controls.IsPauseEnabled && info.PlaybackStatus == Status.Playing
+                    => await session.TryTogglePlayPauseAsync(),
+                "Play" when track.Play => await session.TryPlayAsync(),
+                "Pause" when track.Pause => await session.TryPauseAsync(),
+                "Next" when track.Next => await session.TrySkipNextAsync(),
+                "Previous" when track.Previous => await session.TrySkipPreviousAsync(),
+                "Seek" when track.Seek => await session.TryChangePlaybackPositionAsync(track.SeekTicks(ratio)),
+                _ => false
+            };
+            Feedback = ok ? "" : "Плеер отклонил команду";
+        }
+        catch (Exception) { Feedback = "Сеанс завершён"; }
+        Read();
+    }
+
+    public void Launch() { Feedback = YandexPlayer.Open(); Changed?.Invoke(); }
+
+    public void Import(string path, string track)
+    {
+        if (track != Current?.Id) return;
+        try { Lines = Lyrics.Load(path); Feedback = ""; }
+        catch (Exception) { Feedback = "Нужен файл LRC с временными метками"; }
+        Changed?.Invoke();
+    }
+}

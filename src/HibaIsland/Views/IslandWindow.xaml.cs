@@ -74,6 +74,7 @@ public partial class IslandWindow : Window
         _desktop.Tick += (_, _) => RefreshVisibility();
         _minute.Tick += (_, _) => UpdateClock();
         vm.State.Changed += OnStateChanged;
+        vm.PickerChanged += ScheduleCollapse;
         vm.PageChanged += () => { Transition(_scenes.Create()); UpdateModules(); };
         vm.Events.Posted += vm.State.Notify;
         if (vm.Systems != null) vm.Systems.Power.Changed += OnPowerChanged;
@@ -112,6 +113,7 @@ public partial class IslandWindow : Window
             _collapse.Stop();
             vm.Events.Posted -= vm.State.Notify;
             vm.State.Changed -= OnStateChanged;
+            vm.PickerChanged -= ScheduleCollapse;
             if (vm.Systems != null) vm.Systems.Power.Changed -= OnPowerChanged;
         };
     }
@@ -272,7 +274,7 @@ public partial class IslandWindow : Window
         ScheduleCollapse();
     }
 
-    private bool CanCollapse => !_closed && IsVisible && !_settingsOpen && !_editing &&
+    private bool CanCollapse => !_closed && IsVisible && !_settingsOpen && !_editing && !_vm.PlayerPickerOpen &&
         !HitZone.IsMouseOver && !HitZone.IsMouseCaptureWithin && _vm.State.Mode switch
         {
             Mode.Compact => _prefs.IdleEnabled,

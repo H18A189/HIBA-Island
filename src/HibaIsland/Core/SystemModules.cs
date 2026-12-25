@@ -64,6 +64,7 @@ internal sealed class SystemModules : IDisposable
     }
 
     public nint Handle { get; set; }
+    public MusicService Music { get; } = new();
     public IEnumerable<IIslandModule> All => Catalog.All.Select(t => t.Live ? (IIslandModule)_live[t.Id] : new DemoModule(t));
     public LiveModule this[string key] => _live[key];
     public PowerTimer Power { get; }
@@ -81,6 +82,7 @@ internal sealed class SystemModules : IDisposable
         if (!active)
         {
             _view.Remove(id);
+            if (id == "music") Music.Stop();
             if (id == "clipboard") History.Stop();
             if (id == "power") Power.Cancel();
             if (id == "system") { ReleaseSensor(); Computer = null; }
@@ -138,6 +140,7 @@ internal sealed class SystemModules : IDisposable
         }
         _panel = panel;
         _view = visible.Where(id => _live.TryGetValue(id, out var item) && item.Running).ToHashSet();
+        Music.Show(_view.Contains("music"));
         if (!_view.Contains("system")) ReleaseSensor();
         if (!_view.Contains("internet")) _network = new();
         if (!_view.Contains("sound")) Sound = null;
@@ -270,6 +273,7 @@ internal sealed class SystemModules : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Music.Stop();
         _generation++;
         _poll.Stop();
         _request?.Cancel();

@@ -172,7 +172,7 @@
       <StackPanel>
        <Grid>
         <TextBlock Text="Блоки" Style="{StaticResource Heading}"/>
-        <TextBlock Text="V0.2.1" FontSize="11" FontWeight="Bold" Margin="0,6,0,0" HorizontalAlignment="Right" Foreground="{DynamicResource Mint}"/>
+        <TextBlock Text="V0.3.1" FontSize="11" FontWeight="Bold" Margin="0,6,0,0" HorizontalAlignment="Right" Foreground="{DynamicResource Mint}"/>
        </Grid>
        <TextBlock Text="Малые блоки идут парами сверху вниз. Большой блок занимает обе строки." TextWrapping="Wrap" FontSize="13"
                   Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
