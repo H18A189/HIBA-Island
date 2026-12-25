@@ -207,6 +207,17 @@ internal static partial class Program
                     (music.Lines.Any(line => line.Text.Length > 0 && displayed.Contains(line.Text)) ||
                     music.PlainText.Length > 0 && displayed.Contains(music.PlainText)),
                     $"Automatic lyrics visible in player ({music.LyricSource}, timed={music.Lines.Length})");
+                if (music.Current?.Playing == true && music.Lines.Length > 0)
+                {
+                    var live = Descendants<KaraokeView>(stage).Single();
+                    var samples = new HashSet<(int Line, int Word)>();
+                    for (int i = 0; i < 30 && music.Current?.Id == current.Id; i++)
+                    {
+                        await Task.Delay(100);
+                        if (live.ActiveWord >= 0) samples.Add((live.Active, live.ActiveWord));
+                    }
+                    Console.WriteLine($"Live word positions in 3s: {samples.Count}");
+                }
             }
             var sample = Path.Combine(Output, "timing.lrc");
             File.WriteAllText(sample, "[00:00.00]A\n[00:01.00]B\n[00:02.00]C");
@@ -218,7 +229,7 @@ internal static partial class Program
                 "Длинная строка переносится и оставляет место следующей", "Текущая строка по центру",
                 "Здесь продолжается куплет", "Плавный переход", "Завершение" };
             viewport.Document(preview.Select((line, i) => new Lyric(i * 1000, line)).ToArray(), "");
-            viewport.Sync(4);
+            viewport.Sync(4.44);
             stage.UpdateLayout();
             Save(island, "karaoke-fixture");
             Click(stage,"Назад");

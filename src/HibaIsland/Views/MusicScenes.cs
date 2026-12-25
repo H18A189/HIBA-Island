@@ -155,7 +155,7 @@ internal sealed partial class Scenes
             transform.ScaleX = length > 0 ? Math.Clamp(seconds / length, 0, 1) : 0;
             time.Text = track == null ? "" : (position ? Format(seconds) : "—") + " / " + (length > 0 ? Format(length) : "—");
             if (!expanded) return;
-            karaoke!.Sync(position ? seconds : null);
+            karaoke!.Sync(position ? seconds : null, length);
         }
 
         void Refresh()
@@ -187,7 +187,8 @@ internal sealed partial class Scenes
                     music.LyricError ? "Не удалось загрузить текст" : "Текст не найден";
                 hint.Text = music.Feedback != "" ? music.Feedback : !hasText ? "Текст песни" :
                     karaoke.Plain ? $"Текст без синхронизации   ·   {music.LyricSource}" :
-                    $"Караоке   ·   {music.LyricSource}";
+                    $"Караоке   ·   {music.LyricSource}" + (music.Lines.Any(l => l.Words == null &&
+                        !string.IsNullOrWhiteSpace(l.Text)) ? "   ·   примерный ритм" : "   ·   по словам");
             }
             import.IsEnabled = track != null;
             prev.IsEnabled = track?.Previous == true;
@@ -199,6 +200,8 @@ internal sealed partial class Scenes
             seek.Cursor = track?.Seek == true ? Cursors.Hand : Cursors.Arrow;
             seek.ToolTip = track?.Seek == true ? "Перемотать" : "Перемотка недоступна";
             Tick();
+            var interval = TimeSpan.FromMilliseconds(expanded && music.Lines.Length > 0 ? 50 : 250);
+            if (clock.Interval != interval) clock.Interval = interval;
             clock.IsEnabled = track?.Playing == true && card.IsLoaded && card.IsVisible;
         }
         clock.Tick += (_, _) => Tick();

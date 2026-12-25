@@ -31,7 +31,7 @@ internal static partial class Program
         view.Sync(0);
         await Task.Delay(420);
         double initial = view.Offset;
-        var labels = Descendants<TextBlock>(view).Where(t => t.Text.Length > 0).ToArray();
+        var labels = Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null).ToArray();
         Check(labels.Length == 6 && labels[2].ActualHeight > labels[1].ActualHeight * 2, "Wrapped full document");
         view.Sync(1);
         await Task.Delay(130);
@@ -40,19 +40,52 @@ internal static partial class Program
         Check(view.Offset < initial && (!SystemParameters.ClientAreaAnimation || middle < initial && middle > view.Offset),
             $"Smooth movement between adjacent lines ({initial:F1}, {middle:F1}, {view.Offset:F1})");
         double held = view.Offset;
-        Check(labels[1].Effect != null && labels.Count(t => t.Effect != null) == 1 &&
-            labels[1].Opacity == 1 && labels[0].Opacity < .55, "Only current line glows at full opacity");
+        Check(view.ActiveWord == 0 && labels.All(t => t.Effect == null) && labels[1].Opacity < .7,
+            "Word glow separate from dim line");
         view.Sync(null);
         view.Sync(3.2);
         await Task.Delay(400);
-        Check(view.Active == 1 && held == view.Offset && labels[1].Opacity > .6 && labels[1].Effect == null,
+        Check(view.Active == 1 && held == view.Offset && labels[1].Opacity > .5 && view.ActiveWord == -1,
             "Missing time and blank stamps keep context without highlighting a silent gap");
         view.Sync(7);
-        Check(view.Active == 5 && view.Offset < held - 150 && labels[5].Effect != null, "Large seek moves highlight immediately");
+        Check(view.Active == 5 && view.Offset < held - 150 && view.ActiveWord == 0, "Large seek moves highlight immediately");
         for (int i = 0; i < 5000; i++) { view.Document(lines, ""); view.Sync(7); }
-        Check(labels.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0)), "5000 ticks reuse all labels");
+        Check(labels.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null)), "5000 ticks reuse all labels");
         view.Sync(0);
         Check(Math.Abs(view.Offset - initial) < .1, "Backward seek");
+        view.Document([new(0, "One two three"), new(3000, "")], "");
+        view.Sync(.1);
+        Check(view.ActiveWord == 0, "Estimated first word");
+        view.Sync(1.35);
+        view.Sync(null);
+        Check(view.ActiveWord == 1, "Estimated second word and hold on position loss");
+        view.Sync(2.85);
+        Check(view.ActiveWord == 2, "Estimated last word");
+        view.Sync(.2);
+        Check(view.ActiveWord == 0, "Backward seek within the line");
+        const string yaml = """
+            version: '1.0'
+            lines:
+              - text: "One two"
+                start_ms: 100
+                end_ms: 4000
+                words:
+                  - text: One
+                    start_ms: 100
+                    end_ms: 250
+                  - text: two
+                    start_ms: 450
+            """;
+        var exact = LrcLib.Match(new Song("A", "B", "C", 100), [
+            new(1, "B", "A", "C", 100, "[00:00]fallback", null, false, true, yaml)]);
+        Check(exact.Lines.Single().Words?.Length == 2, "Parse LRCLIB word timestamps");
+        view.Document(exact.Lines, "");
+        view.Sync(.3);
+        Check(view.ActiveWord == -1, "No word in explicit gap");
+        view.Sync(.46);
+        Check(view.ActiveWord == 1, "Exact timing overrides estimate");
+        view.Sync(4.01);
+        Check(view.ActiveWord == -1, "Clear on exact line end");
         string plain = string.Join("\n", Enumerable.Repeat("plain", 90));
         view.Document([], plain);
         Arrange();
@@ -78,7 +111,7 @@ internal static partial class Program
             Check(result.Lines.Length > 5, $"Online {song.Title}, {result.Source}, count={result.Lines.Length}");
             view.Document(result.Lines, "");
             Arrange();
-            var items = Descendants<TextBlock>(view).Where(t => t.Text.Length > 0).ToArray();
+            var items = Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null).ToArray();
             var timer = Stopwatch.StartNew();
             int samples = 0;
             var bitmap = new RenderTargetBitmap((int)view.Width, (int)view.Height, 96, 96, PixelFormats.Pbgra32);
@@ -96,7 +129,7 @@ internal static partial class Program
                 samples++;
                 await Task.Delay(250);
             }
-            Check(items.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0)), $"{samples} rendered samples, stable labels");
+            Check(items.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null)), $"{samples} rendered samples, stable labels");
         }
         host.Close();
     }

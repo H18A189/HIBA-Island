@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace HibaIsland.Core;
 
-internal record Lyric(long Time, string Text);
+internal record Lyric(long Time, string Text, WordCue[]? Words = null, long? End = null);
 
 internal static class Lyrics
 {

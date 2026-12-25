@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <InternalsVisibleTo Include="HibaIsland.Checks" />
   </ItemGroup>
 </Project>

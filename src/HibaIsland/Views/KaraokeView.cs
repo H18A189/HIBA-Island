@@ -15,6 +15,11 @@ internal sealed class KaraokeView : Grid
         Color = Colors.White, ShadowDepth = 0, BlurRadius = 7, Opacity = .72
     };
     private readonly StackPanel _strip = new() { Width = ViewWidth };
+    private readonly TextBlock _word = Line("", 29);
+    private readonly TextEffect _spot = new() { Foreground = Brushes.White };
+    private int _raw = -1;
+    private WordCue[] _cues = [];
+    internal int ActiveWord { get; private set; } = -1;
     private readonly Canvas _viewport = new();
     private readonly ScrollViewer _manual = new()
     {
@@ -48,8 +53,15 @@ internal sealed class KaraokeView : Grid
             new(Colors.Transparent, 0), new(Colors.White, .12),
             new(Colors.White, .88), new(Colors.Transparent, 1)
         }, new Point(0, 0), new Point(0, 1));
-        _strip.RenderTransform = _offset;
+        _viewport.RenderTransform = _offset;
         _viewport.Children.Add(_strip);
+        _word.Width = ViewWidth;
+        _word.IsHitTestVisible = false;
+        _word.Foreground = Brushes.Transparent;
+        _word.TextEffects = new TextEffectCollection { _spot };
+        _word.Effect = _highlight;
+        _word.Visibility = Visibility.Hidden;
+        _viewport.Children.Add(_word);
         Children.Add(_viewport);
         _plain.Margin = new(0, 52, 0, 52);
         _manual.Content = _plain;
@@ -75,6 +87,10 @@ internal sealed class KaraokeView : Grid
         _centers.Clear();
         _map.Clear();
         _index = -1;
+        _raw = ActiveWord = -1;
+        _word.Text = "";
+        _word.Visibility = Visibility.Hidden;
+        _cues = [];
         _gap = false;
         _plain.Text = plain;
         _manual.Visibility = plain.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -102,12 +118,47 @@ internal sealed class KaraokeView : Grid
         if (_labels.Count > 0) FocusLine(0, true, false);
     }
 
-    internal void Sync(double? seconds)
+    internal void Sync(double? seconds, double duration = 0)
     {
         if (_labels.Count == 0 || !seconds.HasValue) return;
         int raw = Lyrics.Index(_lines, seconds.Value);
         bool gap = raw < 0 || string.IsNullOrWhiteSpace(_lines[raw].Text);
         int target = raw < 0 ? 0 : Math.Max(0, _map[raw]);
+        if (_raw != raw)
+        {
+            _raw = raw;
+            ActiveWord = -1;
+            _word.Visibility = Visibility.Hidden;
+            _cues = gap ? [] : WordTiming.ForLine(_lines, raw, duration);
+            if (!gap)
+            {
+                var label = _labels[target];
+                _word.Text = label.Text;
+                _word.RenderTransform = label.RenderTransform;
+                Canvas.SetTop(_word, _centers[target] - label.DesiredSize.Height / 2);
+            }
+        }
+        double ms = seconds.Value * 1000;
+        int word = -1;
+        if (!gap && ms < (_lines[raw].End ?? long.MaxValue))
+        {
+            for (int i = _cues.Length - 1; i >= 0; i--)
+            {
+                if (_cues[i].Start > ms) continue;
+                if (ms < _cues[i].End) word = i;
+                break;
+            }
+        }
+        if (word != ActiveWord)
+        {
+            ActiveWord = word;
+            if (word >= 0)
+            {
+                _spot.PositionStart = _cues[word].Offset;
+                _spot.PositionCount = _cues[word].Length;
+            }
+            _word.Visibility = word < 0 ? Visibility.Hidden : Visibility.Visible;
+        }
         if (target == _index && gap == _gap) return;
         bool animate = _index >= 0 && Math.Abs(target - _index) <= 2 &&
             Math.Abs(ViewHeight / 2 - _centers[target] - _offset.Y) < ViewHeight * .8;
@@ -123,8 +174,7 @@ internal sealed class KaraokeView : Grid
         {
             int distance = Math.Abs(i - target);
             var label = _labels[i];
-            label.Effect = distance == 0 && !gap ? _highlight : null;
-            double strength = distance switch { 0 => gap ? .74 : 1, 1 => .51, 2 => .38, _ => .27 };
+            double strength = distance switch { 0 => gap ? .53 : .61, 1 => .45, 2 => .36, _ => .27 };
             Change(label, OpacityProperty, strength, animate);
             double scale = distance == 0 ? 1 : .88;
             Change((ScaleTransform)label.RenderTransform, ScaleTransform.ScaleXProperty, scale, animate);

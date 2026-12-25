@@ -76,7 +76,7 @@ $dotnet = if (Test-Path .\.tools\dotnet\dotnet.exe) { '.\.tools\dotnet\dotnet.ex
 & .\src\HibaIsland\bin\Release\net8.0-windows10.0.19041.0\HibaIsland.exe
 ```
 
-SDK .NET 8.0.428 распакован в исключённую из Git папку `.tools\dotnet`. Для новой копии репозитория понадобится SDK .NET 8 с Windows Desktop. Первая сборка восстанавливает Windows SDK для .NET, NAudio.Wasapi 2.2.1 и NAudio.Core через NuGet. Для запуска сохраняйте DLL рядом с EXE.
+SDK .NET 8.0.428 распакован в исключённую из Git папку `.tools\dotnet`. Для новой копии репозитория понадобится SDK .NET 8 с Windows Desktop. Первая сборка восстанавливает Windows SDK для .NET, NAudio.Wasapi 2.2.1, NAudio.Core и YamlDotNet 18.1.2 через NuGet. Для запуска сохраняйте DLL рядом с EXE.
 
 Проверки требуют разблокированного рабочего стола Windows. Они ненадолго выводят тестовые окна, сохраняют снимки интерфейса и отдельные настройки в `artifacts\checks`. Для дополнительного теста мышью запустите `HibaIsland.Checks.exe --interactive` и нажмите на нижнюю капсулу, затем на встречные стрелки. Тест ждёт до двух минут.
 
