@@ -1,4 +1,5 @@
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Input;
 
 namespace HibaIsland.Views;
@@ -9,6 +10,10 @@ internal sealed class KaraokeView : Grid
 {
     internal const double ViewWidth = 606, ViewHeight = 414;
     private readonly TranslateTransform _offset = new();
+    private readonly DropShadowEffect _highlight = new()
+    {
+        Color = Colors.White, ShadowDepth = 0, BlurRadius = 7, Opacity = .72
+    };
     private readonly StackPanel _strip = new() { Width = ViewWidth };
     private readonly Canvas _viewport = new();
     private readonly ScrollViewer _manual = new()
@@ -33,6 +38,7 @@ internal sealed class KaraokeView : Grid
 
     public KaraokeView()
     {
+        _highlight.Freeze();
         Width = ViewWidth;
         Height = ViewHeight;
         ClipToBounds = true;
@@ -81,7 +87,7 @@ internal sealed class KaraokeView : Grid
             {
                 var label = Line(line.Text, 29);
                 label.RenderTransform = new ScaleTransform(.88, .88);
-                label.Opacity = .32;
+                label.Opacity = .27;
                 label.Measure(new(ViewWidth, double.PositiveInfinity));
                 // Reserve the entire wrapped height even when the line is dimmed.
                 double height = label.DesiredSize.Height;
@@ -117,7 +123,8 @@ internal sealed class KaraokeView : Grid
         {
             int distance = Math.Abs(i - target);
             var label = _labels[i];
-            double strength = distance switch { 0 => gap ? .74 : 1, 1 => .62, 2 => .46, _ => .32 };
+            label.Effect = distance == 0 && !gap ? _highlight : null;
+            double strength = distance switch { 0 => gap ? .74 : 1, 1 => .51, 2 => .38, _ => .27 };
             Change(label, OpacityProperty, strength, animate);
             double scale = distance == 0 ? 1 : .88;
             Change((ScaleTransform)label.RenderTransform, ScaleTransform.ScaleXProperty, scale, animate);

@@ -40,12 +40,15 @@ internal static partial class Program
         Check(view.Offset < initial && (!SystemParameters.ClientAreaAnimation || middle < initial && middle > view.Offset),
             $"Smooth movement between adjacent lines ({initial:F1}, {middle:F1}, {view.Offset:F1})");
         double held = view.Offset;
+        Check(labels[1].Effect != null && labels.Count(t => t.Effect != null) == 1 &&
+            labels[1].Opacity == 1 && labels[0].Opacity < .55, "Only current line glows at full opacity");
         view.Sync(null);
         view.Sync(3.2);
         await Task.Delay(400);
-        Check(view.Active == 1 && held == view.Offset && labels[1].Opacity > .6, "Missing time and blank stamps keep context");
+        Check(view.Active == 1 && held == view.Offset && labels[1].Opacity > .6 && labels[1].Effect == null,
+            "Missing time and blank stamps keep context without highlighting a silent gap");
         view.Sync(7);
-        Check(view.Active == 5 && view.Offset < held - 150, "Large seek jumps immediately");
+        Check(view.Active == 5 && view.Offset < held - 150 && labels[5].Effect != null, "Large seek moves highlight immediately");
         for (int i = 0; i < 5000; i++) { view.Document(lines, ""); view.Sync(7); }
         Check(labels.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0)), "5000 ticks reuse all labels");
         view.Sync(0);
