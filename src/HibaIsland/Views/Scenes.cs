@@ -18,7 +18,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
 
     public void Invalidate(Preferences prefs)
     {
-        _notch = new(new Border(), prefs.NotchWidth, prefs.NotchHeight, Math.Min(prefs.NotchHeight * .8, 18), true);
+        _notch = new(Face(prefs.NotchWidth, prefs.NotchHeight, ColorOf(prefs.NotchColor)), prefs.NotchWidth, prefs.NotchHeight, Math.Min(prefs.NotchHeight * .8, 18), true);
         _compact = null;
         _pages.Clear();
     }
@@ -134,34 +134,24 @@ internal sealed partial class Scenes(IslandViewModel vm)
         return _pages[vm.PageIndex];
     }
 
+    private static Grid Face(double width, double height, Color? idle = null)
+    {
+        var clock = Center(ClockText("Time", Math.Min(17, Math.Min(height * .69, width * .14)), true));
+        var ink = idle is Color c && .299*c.R + .587*c.G + .114*c.B > 155 ? Brushes.Black : Brushes.White;
+        clock.Foreground = ink;
+        var forecast = ClockText(nameof(IslandViewModel.Temperature), Math.Min(clock.FontSize, width * .085), false);
+        forecast.Foreground = ink;
+        forecast.HorizontalAlignment = HorizontalAlignment.Right;
+        forecast.Margin = new(0, 0, Math.Min(width * .07, height * .45), 0);
+        return new Grid { Height = height, Background = idle == null ? Brushes.Black : Brushes.Transparent,
+            Children = { clock, forecast } };
+    }
+
     private Scene Compact()
     {
-        var time = ClockText("Time", 17, true);
-        time.Width = 48;
-        time.TextAlignment = TextAlignment.Center;
-        var line = Row(13, Row(7, Icon("Wave", "Mint"), Text("HIBA", 15, "Ink", true)),
-            Box(null, 1, 23, "Bar"), time);
-        if (vm.Enabled("vpn")) line.Children.Add(new Border { Margin = new(12, 0, 0, 0), Child = Icon("Shield", "Mint", 18) });
-        if (vm.Enabled("weather"))
-        {
-            var weather = Row(5, Icon("Weather", "Amber", 19), Text("+4°", 14));
-            weather.Margin = new(12, 0, 0, 0);
-            line.Children.Add(weather);
-        }
-        if (vm.Enabled("vpn") || vm.Enabled("weather"))
-            line.Children.Add(new Border { Margin = new(12, 0, 0, 0), Child = Demo() });
-        if (_timed)
-        {
-            var remaining = Text("", 13, "Amber", true);
-            remaining.Width = 58;
-            remaining.SetBinding(TextBlock.TextProperty, new Binding("Value") { Source = Modules["power"] });
-            line.Children.Add(new Border { Margin = new(12,0,0,0), Child = Row(5, Icon("Power", "Amber", 16), remaining) });
-        }
-        line.Measure(new(double.PositiveInfinity, 52));
-        double width = Math.Ceiling(line.DesiredSize.Width) + 34;
-        var open = Button(Center(line), _timed ? "Раскрыть   •   Отменить таймер можно в трее или в блоке «Питание»" :
+        var open = Button(Face(260, 44), _timed ? "Раскрыть   •   Отменить таймер можно в трее или в блоке «Питание»" :
             "Раскрыть   •   ПКМ  Настройки   •   Средняя кнопка  Демособытие", vm.State.Toggle, null);
-        return new(open, width, 52, 26);
+        return new(open, 260, 44, 22);
     }
 
     private Scene Contextual(Notice notice)

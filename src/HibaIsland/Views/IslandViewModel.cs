@@ -8,6 +8,17 @@ public sealed class IslandViewModel : INotifyPropertyChanged
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
     private DateTime _now = DateTime.Now;
     public string Time => _now.ToString("HH:mm");
+    private (int Degrees, DateTime Until)? _forecast;
+    public string Temperature => Enabled("weather") && Systems?.Music.Current?.Playing != true &&
+        _forecast is { } f && f.Until > _now ? $"{f.Degrees}°" : "";
+
+    internal void SetForecast(int degrees, DateTime validUntil)
+    {
+        _forecast = (degrees, validUntil);
+        RefreshTemperature();
+    }
+
+    internal void RefreshTemperature() => PropertyChanged?.Invoke(this, new(nameof(Temperature)));
     public string Date
     {
         get
@@ -21,6 +32,7 @@ public sealed class IslandViewModel : INotifyPropertyChanged
     public void Tick()
     {
         _now = DateTime.Now;
+        RefreshTemperature();
         PropertyChanged?.Invoke(this, new(nameof(Time)));
         PropertyChanged?.Invoke(this, new(nameof(Date)));
     }

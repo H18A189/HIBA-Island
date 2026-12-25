@@ -8,12 +8,35 @@ internal record Lyric(long Time, string Text);
 internal static class Lyrics
 {
     private static readonly Regex Stamp = new(@"\[(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
-    public static Lyric[] Load(string path)
+    internal static (Lyric[] Timed, string Plain) Find(string folder, string artist, string title)
+    {
+        string stem = $"{artist} - {title}";
+        if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title) ||
+            stem.Length > 240 || stem.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return ([], "");
+        foreach (var ext in new[] { ".lrc", ".txt" })
+        {
+            var path = Path.Combine(folder, stem + ext);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+                if (ext == ".lrc") return (Load(path), "");
+                var text = Read(path).Trim();
+                if (text.Length <= 64000) return ([], text);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) { }
+        }
+        return ([], "");
+    }
+
+    public static Lyric[] Load(string path) => Parse(Read(path));
+
+    private static string Read(string path)
     {
         using var file = File.OpenRead(path);
         if (file.Length > 1024 * 1024) throw new InvalidDataException();
         using var reader = new StreamReader(file, new UTF8Encoding(false, true), true);
-        return Parse(reader.ReadToEnd());
+        return reader.ReadToEnd();
     }
 
     internal static Lyric[] Parse(string body)

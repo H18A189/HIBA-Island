@@ -16,6 +16,10 @@ public sealed class Preferences
     public int NotchHeight { get; set; } = 16;
     public int AnimationMs { get; set; } = 350;
     public int IdleDelayMs { get; set; } = 1000;
+    public int HoverDelayMs { get; set; } = 180;
+    public bool GlowEnabled { get; set; } = true;
+    public int GlowBrightness { get; set; } = 55;
+    public int GlowSpeed { get; set; } = 100;
     public string NotchColor { get; set; } = "#000000";
     public static bool ValidColor(string? color) =>
         color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
@@ -38,6 +42,9 @@ public sealed class Preferences
         NotchHeight = Math.Clamp(NotchHeight, 8, 36);
         AnimationMs = Math.Clamp(AnimationMs, 100, 700);
         IdleDelayMs = Math.Clamp(IdleDelayMs, 200, 5000);
+        HoverDelayMs = Math.Clamp(HoverDelayMs, 60, 700);
+        GlowBrightness = Math.Clamp(GlowBrightness, 0, 100);
+        GlowSpeed = Math.Clamp(GlowSpeed, 25, 200);
         if (!ValidColor(NotchColor)) NotchColor = "#000000";
         Monitor ??= "";
         var valid = Catalog.Defaults().ToDictionary(t => t.Id);

@@ -126,7 +126,7 @@ internal sealed partial class Scenes
             if (!expanded) return;
             var lines = music.Lines;
             int index = position ? Lyrics.Index(lines, seconds) : -1;
-            hint.Text = music.Feedback != "" ? music.Feedback : lines.Length == 0 ? "Караоке · локальный LRC" :
+            hint.Text = music.Feedback != "" ? music.Feedback : music.PlainText.Length > 0 ? "Текст · без синхронизации" : lines.Length == 0 ? "Караоке · локальный LRC" :
                 !position ? "Плеер не сообщает позицию" : "Караоке · синхронизация по времени";
             if (currentLine == index && ReferenceEquals(lastLines, lines)) return;
             currentLine = index;
@@ -134,8 +134,10 @@ internal sealed partial class Scenes
             verses.Children.Clear();
             if (lines.Length == 0)
             {
-                var text = Label("Выберите LRC для текущего трека или откройте «Текст песни» в меню Яндекс Музыки.", 348, 14);
+                var text = Label(music.PlainText.Length > 0 ? music.PlainText : "Выберите LRC для текущего трека или откройте «Текст песни» в меню Яндекс Музыки.", 348, 14);
                 text.TextWrapping = TextWrapping.Wrap;
+                text.TextTrimming = TextTrimming.None;
+                karaoke.ScrollToTop();
                 verses.Children.Add(text);
                 return;
             }

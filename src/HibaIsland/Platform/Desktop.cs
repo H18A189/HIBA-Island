@@ -104,4 +104,22 @@ public static class Desktop
             key.SetValue(AppName, $"\"{Environment.ProcessPath ?? throw new InvalidOperationException()}\"");
         else key.DeleteValue(AppName, false);
     }
+
+    private const int Transparent = 0x20;
+
+    internal static void PassThrough(nint handle, bool enabled)
+    {
+        int style = GetWindowLong(handle, ExStyle);
+        SetWindowLong(handle, ExStyle, enabled ? style | Transparent : style & ~Transparent);
+    }
+
+    internal static bool TabStripAt(Point point)
+    {
+        var hwnd = GetForegroundWindow();
+        if (!GetWindowRect(hwnd, out var r) || point.X < r.Left || point.X >= r.Right ||
+            point.Y < r.Top || point.Y > r.Top + GetDpiForWindow(hwnd) * .65) return false;
+        var name = new StringBuilder(80);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString() is "Chrome_WidgetWin_1" or "MozillaWindowClass" or "ApplicationFrameWindow";
+    }
 }

@@ -50,6 +50,7 @@ internal sealed class SystemModules : IDisposable
 
     public SystemModules(string directory, IAudio audio, IPower power, IslandEvents events)
     {
+        Music = new(Path.Combine(directory, "Lyrics"));
         _audio = audio;
         _adapterFile = Path.Combine(directory, "interface.json");
         _live = Catalog.All.Where(t => t.Live).ToDictionary(t => t.Id, t => new LiveModule(t, Lifecycle));
@@ -64,7 +65,7 @@ internal sealed class SystemModules : IDisposable
     }
 
     public nint Handle { get; set; }
-    public MusicService Music { get; } = new();
+    public MusicService Music { get; }
     public IEnumerable<IIslandModule> All => Catalog.All.Select(t => t.Live ? (IIslandModule)_live[t.Id] : new DemoModule(t));
     public LiveModule this[string key] => _live[key];
     public PowerTimer Power { get; }
@@ -130,7 +131,7 @@ internal sealed class SystemModules : IDisposable
         Updated?.Invoke("power");
     }
 
-    public void Show(IEnumerable<string> visible, string? panel)
+    public void Show(IEnumerable<string> visible, string? panel, bool islandVisible = false)
     {
         _generation++;
         if (_panel != panel)
@@ -140,7 +141,7 @@ internal sealed class SystemModules : IDisposable
         }
         _panel = panel;
         _view = visible.Where(id => _live.TryGetValue(id, out var item) && item.Running).ToHashSet();
-        Music.Show(_view.Contains("music"));
+        Music.Show(islandVisible && _live["music"].Running || _view.Contains("music"), _view.Contains("music"));
         if (!_view.Contains("system")) ReleaseSensor();
         if (!_view.Contains("internet")) _network = new();
         if (!_view.Contains("sound")) Sound = null;

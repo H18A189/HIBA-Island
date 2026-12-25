@@ -39,16 +39,24 @@ internal sealed class MusicService
     public bool Auto => _manual == null;
     public Track? Current { get; private set; }
     public BitmapSource? Cover { get; private set; }
+    public Color[] Swatches { get; private set; } = [];
+    public string PlainText { get; private set; } = "";
     public Color Tint { get; private set; }
     public string Message { get; private set; } = "Подключение к Windows…";
     public string Feedback { get; private set; } = "";
     public Lyric[] Lines { get; private set; } = [];
     public event Action? Changed;
 
-    public MusicService() => _timer.Tick += (_, _) => Read();
-
-    public void Show(bool visible)
+    private readonly string _lyricsFolder;
+    public MusicService(string lyricsFolder)
     {
+        _lyricsFolder = lyricsFolder;
+        _timer.Tick += (_, _) => Read();
+    }
+
+    public void Show(bool visible, bool detailed = true)
+    {
+        _timer.Interval = TimeSpan.FromSeconds(detailed ? 3 : 12);
         if (_visible == visible) return;
         _visible = visible;
         _generation++;
@@ -77,6 +85,8 @@ internal sealed class MusicService
     private void ResetTrack()
     {
         Current = null;
+        PlainText = "";
+        Swatches = [];
         Lines = [];
         _coverId = null;
         Cover = null;
@@ -172,7 +182,15 @@ internal sealed class MusicService
             var s = best.Player.Session;
             var m = best.Meta;
             var key = string.Join("\n", best.Player.Id, m.Title, m.Artist, m.AlbumTitle, m.TrackNumber);
-            if (key != Current?.Id) ResetTrack();
+            if (key != Current?.Id)
+            {
+                ResetTrack();
+                var artist = m.Artist;
+                var title = m.Title;
+                var local = await Task.Run(() => Lyrics.Find(_lyricsFolder, artist, title));
+                if (version != _generation) return;
+                (Lines, PlainText) = local;
+            }
             var info = s.GetPlaybackInfo();
             var c = info.Controls;
             var t = s.GetTimelineProperties();
@@ -195,7 +213,7 @@ internal sealed class MusicService
                 using var input = stream.AsStreamForRead();
                 var result = await Task.Run(() => Artwork(input));
                 if (version != _generation) return;
-                (Cover, Tint) = result;
+                (Cover, Tint, Swatches) = result;
                 _coverId = key;
                 Changed?.Invoke();
             }
@@ -215,7 +233,7 @@ internal sealed class MusicService
         }
     }
 
-    internal static (BitmapSource, Color) Artwork(Stream stream)
+    internal static (BitmapSource, Color, Color[]) Artwork(Stream stream)
     {
         var image = new BitmapImage();
         image.BeginInit();
@@ -227,13 +245,27 @@ internal sealed class MusicService
         var pixels = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
         var data = new byte[pixels.PixelWidth * pixels.PixelHeight * 4];
         pixels.CopyPixels(data, pixels.PixelWidth * 4, 0);
+        var buckets = new Dictionary<int, (int R, int G, int B, int Count)>();
         long r = 0, g = 0, b = 0, n = 0;
         for (int i = 0; i < data.Length; i += 16)
         {
             if (data[i+3] < 128) continue;
+            int bucket = (data[i+2] >> 5) * 64 + (data[i+1] >> 5) * 8 + (data[i] >> 5);
+            var (red, green, blue, count) = buckets.GetValueOrDefault(bucket);
+            buckets[bucket] = (red + data[i+2], green + data[i+1], blue + data[i], count + 1);
             b += data[i]; g += data[i+1]; r += data[i+2]; n++;
         }
-        return (image, n == 0 ? Colors.Transparent : Color.FromArgb(62, (byte)(r/n), (byte)(g/n), (byte)(b/n)));
+        var palette = new List<Color>();
+        foreach (var (red, green, blue, count) in buckets.Values.OrderByDescending(x => x.Count))
+        {
+            var color = Color.FromRgb((byte)(red/count), (byte)(green/count), (byte)(blue/count));
+            if (palette.Any(c => Math.Abs(c.R-color.R) + Math.Abs(c.G-color.G) + Math.Abs(c.B-color.B) < 80)) continue;
+            palette.Add(color);
+            if (palette.Count == 3) break;
+        }
+        if (palette.Count == 1) palette.Add(Color.FromRgb((byte)(palette[0].R * .65),
+            (byte)(palette[0].G * .65), (byte)(palette[0].B * .65)));
+        return (image, n == 0 ? Colors.Transparent : Color.FromArgb(62, (byte)(r/n), (byte)(g/n), (byte)(b/n)), palette.ToArray());
     }
 
     public void Select(Player? player)
@@ -273,7 +305,7 @@ internal sealed class MusicService
     public void Import(string path, string track)
     {
         if (track != Current?.Id) return;
-        try { Lines = Lyrics.Load(path); Feedback = ""; }
+        try { Lines = Lyrics.Load(path); PlainText = ""; Feedback = ""; }
         catch (Exception) { Feedback = "Нужен файл LRC с временными метками"; }
         Changed?.Invoke();
     }

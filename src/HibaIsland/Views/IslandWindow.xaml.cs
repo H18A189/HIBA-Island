@@ -10,6 +10,10 @@ public partial class IslandWindow : Window
     private readonly Scenes _scenes;
     private readonly ModuleManager _modules;
     private Preferences _prefs;
+    private readonly MusicEdge _edge = new();
+    private readonly DispatcherTimer _hover = new();
+    private readonly DispatcherTimer _tabs = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private Point _anchor;
     private readonly DispatcherTimer _collapse = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _notice = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly DispatcherTimer _desktop = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -40,16 +44,32 @@ public partial class IslandWindow : Window
         InitializeComponent();
         DataContext = vm;
         Layer.Clip = _clip;
-        HitZone.MouseEnter += (_, _) =>
+        Stage.Children.Add(_edge);
+        _hover.Tick += (_, _) =>
+        {
+            _hover.Stop();
+            if (!CanWake || Pressed) return;
+            if (_tabs.IsEnabled)
+            {
+                var p = System.Windows.Forms.Cursor.Position;
+                var local = Stage.PointFromScreen(new(p.X, p.Y));
+                if (!InHoverZone(local, Stage.RenderSize, false, true) || (local - _anchor).Length >= 5) return;
+            }
+            vm.State.Wake();
+        };
+        _tabs.Tick += (_, _) => CheckTabs();
+        HitZone.MouseEnter += (_, e) =>
         {
             _collapse.Stop();
-            if (!_motion.IsRunning) vm.State.Wake();
+            if (CanWake) CheckTabs();
+            if (!_tabs.IsEnabled) TrackHover(e.GetPosition(Stage));
         };
-        HitZone.MouseMove += (_, _) =>
+        HitZone.MouseMove += (_, e) => TrackHover(e.GetPosition(Stage));
+        HitZone.MouseLeave += (_, _) =>
         {
-            if (vm.State.Mode == Mode.Idle) vm.State.Wake();
+            if (!_tabs.IsEnabled) _hover.Stop();
+            ScheduleCollapse();
         };
-        HitZone.MouseLeave += (_, _) => ScheduleCollapse();
         HitZone.IsMouseCaptureWithinChanged += (_, _) => ScheduleCollapse();
         HitZone.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; vm.Events.Edit(); };
         HitZone.PreviewMouseDown += (_, e) =>
@@ -71,13 +91,21 @@ public partial class IslandWindow : Window
             if (CanCollapse) vm.State.Leave(_prefs.AutoCollapse);
         };
         _notice.Tick += (_, _) => vm.State.Dismiss();
-        _desktop.Tick += (_, _) => RefreshVisibility();
+        _desktop.Tick += (_, _) =>
+        {
+            RefreshVisibility();
+            if (CanWake && !_tabs.IsEnabled) CheckTabs();
+        };
         _minute.Tick += (_, _) => UpdateClock();
         vm.State.Changed += OnStateChanged;
         vm.PickerChanged += ScheduleCollapse;
         vm.PageChanged += () => { Transition(_scenes.Create()); UpdateModules(); };
         vm.Events.Posted += vm.State.Notify;
-        if (vm.Systems != null) vm.Systems.Power.Changed += OnPowerChanged;
+        if (vm.Systems != null)
+        {
+            vm.Systems.Power.Changed += OnPowerChanged;
+            vm.Systems.Music.Changed += UpdateEdge;
+        }
         SourceInitialized += (_, _) =>
         {
             _handle = new WindowInteropHelper(this).Handle;
@@ -88,7 +116,7 @@ public partial class IslandWindow : Window
         DpiChanged += (_, _) => SchedulePlacement();
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) { FinishMotion(); EndInput(); }
+            if (!IsVisible) { FinishMotion(); EndInput(); CancelHover(); }
             ScheduleCollapse();
             UpdateModules();
         };
@@ -105,6 +133,9 @@ public partial class IslandWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            CancelHover();
+            _edge.Stop();
+            if (vm.Systems != null) vm.Systems.Music.Changed -= UpdateEdge;
             _scenes.DetachPanel();
             FinishMotion();
             _desktop.Stop();
@@ -116,6 +147,69 @@ public partial class IslandWindow : Window
             vm.PickerChanged -= ScheduleCollapse;
             if (vm.Systems != null) vm.Systems.Power.Changed -= OnPowerChanged;
         };
+    }
+
+    private bool CanWake => !_closed && IsVisible && !_settingsOpen && _vm.State.Mode == Mode.Idle;
+    private static bool Pressed => System.Windows.Forms.Control.MouseButtons != System.Windows.Forms.MouseButtons.None;
+
+    private void CancelHover()
+    {
+        _hover.Stop();
+        if (!_tabs.IsEnabled) return;
+        _tabs.Stop();
+        Desktop.PassThrough(_handle, false);
+    }
+
+    private void CheckTabs()
+    {
+        if (!CanWake || _prefs.AtBottom || !Desktop.TabStripAt(Stage.PointToScreen(new(Stage.ActualWidth/2, 0))))
+        {
+            if (_tabs.IsEnabled) CancelHover();
+            return;
+        }
+        if (!_tabs.IsEnabled)
+        {
+            _tabs.Start();
+            Desktop.PassThrough(_handle, true);
+        }
+        var p = System.Windows.Forms.Cursor.Position;
+        var local = Stage.PointFromScreen(new(p.X, p.Y));
+        _tabs.Interval = TimeSpan.FromMilliseconds(Math.Abs(local.X - Stage.ActualWidth/2) < 160 &&
+            Math.Abs(local.Y) < 65 ? 40 : 120);
+        TrackHover(local);
+    }
+
+    internal static bool InHoverZone(Point p, Size size, bool bottom, bool tabs)
+    {
+        double y = bottom ? size.Height - p.Y : p.Y;
+        return Math.Abs(p.X - size.Width/2) <= size.Width * .32 &&
+            y >= -.5 && y <= Math.Min(tabs ? 4 : 9, size.Height);
+    }
+
+    internal void TrackHover(Point p)
+    {
+        if (!CanWake || Pressed || !InHoverZone(p, Stage.RenderSize, _prefs.AtBottom, _tabs.IsEnabled))
+        {
+            _hover.Stop();
+            return;
+        }
+        if (_hover.IsEnabled && (p - _anchor).Length < 5) return;
+        _anchor = p;
+        _hover.Stop();
+        _hover.Interval = TimeSpan.FromMilliseconds(_prefs.HoverDelayMs);
+        _hover.Start();
+    }
+
+    private void UpdateEdge()
+    {
+        _vm.RefreshTemperature();
+        if (!IsVisible || _closed || _vm.Systems?.Music is not { } music || !_vm.Systems["music"].Running)
+        {
+            _edge.Stop();
+            return;
+        }
+        _edge.Update(_prefs, _vm.State.Mode is Mode.Idle or Mode.Compact, music.Current?.Playing == true,
+            music.Selected?.Id, music.Cover, music.Swatches);
     }
 
     private bool _timerActive;
@@ -166,7 +260,8 @@ public partial class IslandWindow : Window
                 ids.Add(column.First.Id);
                 if (column.Second != null) ids.Add(column.Second.Id);
             }
-        _vm.Systems.Show(ids, panel);
+        _vm.Systems.Show(ids, panel, IsVisible);
+        UpdateEdge();
     }
 
     private nint WindowMessage(nint hwnd, int message, nint w, nint l, ref bool handled)
@@ -211,6 +306,7 @@ public partial class IslandWindow : Window
 
     public void Apply(Preferences prefs)
     {
+        CancelHover();
         _prefs = prefs;
         Palette.Apply(prefs);
         _display = Desktop.Resolve(prefs.Monitor);
@@ -248,7 +344,8 @@ public partial class IslandWindow : Window
         _target = _scenes.Create();
         ShowScene(_target);
         ScheduleCollapse();
-        _desktop.IsEnabled = prefs.HideInFullscreen;
+        _desktop.IsEnabled = prefs.HideInFullscreen || prefs.IdleEnabled;
+        if (CanWake) CheckTabs();
         RefreshVisibility();
         UpdateModules();
         Dispatcher.InvokeAsync(() => { if (!_closed) _scenes.PreparePage(); }, DispatcherPriority.ApplicationIdle);
@@ -271,6 +368,7 @@ public partial class IslandWindow : Window
     public void SetSettingsOpen(bool open)
     {
         _settingsOpen = open;
+        if (open) CancelHover();
         ScheduleCollapse();
     }
 
@@ -294,11 +392,7 @@ public partial class IslandWindow : Window
     {
         EndInput();
         _notice.Stop();
-        if (_vm.State.Mode == Mode.Idle && HitZone.IsMouseOver && !_settingsOpen)
-        {
-            _vm.State.Wake();
-            return;
-        }
+        CancelHover();
         if (_vm.State.Current is { Panel: null } n)
         {
             _notice.Interval = TimeSpan.FromSeconds(n.IsDetail ? 6 : 4);
@@ -376,6 +470,7 @@ public partial class IslandWindow : Window
         double flat = radius * (1 - idle);
         var corners = _prefs.AtBottom ? new CornerRadius(radius, radius, flat, flat)
             : new CornerRadius(flat, flat, radius, radius);
+        _edge.Corners = corners;
         Notch.CornerRadius = Glass.CornerRadius = Shadow.CornerRadius = corners;
         Notch.Opacity = idle;
         Glass.Opacity = Shadow.Opacity = 1 - idle;

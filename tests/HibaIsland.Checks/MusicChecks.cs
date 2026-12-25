@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Controls;
 using HibaIsland.Core;
@@ -21,6 +23,38 @@ internal static partial class Program
         Check(track.Seconds(now.AddSeconds(3)) == 8 && (track with { Playing = false }).Seconds(now.AddSeconds(3)) == 5 &&
             track.SeekTicks(1) == TimeSpan.FromSeconds(58).Ticks, "Playback interpolation and seek limits");
 
+        var folder = Path.Combine(Output, "Lyrics");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "A - B.txt"), "plain");
+        Check(Lyrics.Find(folder, "A", "B") is { Plain: "plain", Timed.Length: 0 } &&
+            Lyrics.Find(folder, "..\\A", "B").Plain == "", "Local plain text and invalid path");
+        File.WriteAllText(Path.Combine(folder, "A - C.lrc"), "[00:00.01]A");
+        Check(Lyrics.Find(folder, "A", "C").Timed.Single().Time == 10, "Automatic LRC");
+        Check(PlaybackMeter.Matches("ru.yandex.desktop.music", "Яндекс Музыка") &&
+            !PlaybackMeter.Matches("chrome.exe", "chrome"), "Reject ambiguous browser peak");
+        using var buffer = new MemoryStream();
+        var png = new PngBitmapEncoder();
+        byte[] rgb = Enumerable.Range(0, 180).SelectMany(i => i < 90 ? new byte[]{255,0,0} : new byte[]{0,0,255}).ToArray();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(180, 1, 96, 96, PixelFormats.Rgb24, null, rgb, 540)));
+        png.Save(buffer);
+        buffer.Position = 0;
+        var (cover, _, colors) = MusicService.Artwork(buffer);
+        Check(colors.Contains(Colors.Red) && colors.Contains(Colors.Blue), "Artwork palette");
+        var edge = new MusicEdge();
+        var settings = new Preferences();
+        edge.Update(settings, true, true, null, cover, colors);
+        edge.Measure(new(132, 16));
+        edge.Arrange(new Rect(0, 0, 132, 16));
+        await Task.Delay(650);
+        Check(edge.Running && edge.Light > .45, "Playback activates glow");
+        new RenderTargetBitmap(132, 16, 96, 96, PixelFormats.Pbgra32).Render(edge);
+        edge.Update(settings, true, false, null, cover, colors);
+        await Task.Delay(850);
+        Check(!edge.Running && edge.Light == 0, "Pause fades and stops frame timer");
+        settings.GlowEnabled = false;
+        edge.Update(settings, false, true, null, cover, colors);
+        Check(!edge.Running, "Disabled glow has no expanded animation");
+
         var vm = new IslandViewModel();
         var prefs = new Preferences { IdleEnabled = false, AtBottom = true, AutoCollapse = false, HideInFullscreen = false };
         using var services = new SystemModules(Path.Combine(Output, "music"), new Mixer(), new PowerFake(), vm.Events);
@@ -29,6 +63,12 @@ internal static partial class Program
         var island = new IslandWindow(vm, prefs, manager);
         island.SourceInitialized += (_, _) => SetWindowLong(island.Handle, -20, GetWindowLong(island.Handle, -20) | 0x20);
         island.Start();
+        await Task.Delay(350);
+        var visual = Descendants<MusicEdge>(island.Surface).Single();
+        visual.Update(prefs, true, true, null, cover, colors);
+        await Task.Delay(650);
+        Save(island, "music-glow-fixture");
+        visual.Stop();
         vm.State.Toggle();
         await Task.Delay(2200);
         var music = services.Music;
@@ -38,6 +78,8 @@ internal static partial class Program
         var stage = island.Surface;
         if (current != null)
         {
+            using var meter = new PlaybackMeter();
+            Console.WriteLine($"Session meter available={meter.Read(music.Selected?.Id).HasValue}");
             Check(Descendants<TextBlock>(stage).Any(b => b.Text == current.Title), "Live metadata bound to tile");
             Click(stage, "Яндекс Музыка");
             await Task.Delay(650);
