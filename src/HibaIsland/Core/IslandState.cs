@@ -14,6 +14,18 @@ public sealed class IslandState
     private readonly Queue<Notice> _pending = new();
     private Mode _baseMode;
     private bool _idleEnabled;
+    internal bool Playing { get; private set; }
+    private Mode Rest => _idleEnabled && !Playing ? Mode.Idle : Mode.Compact;
+
+    internal void SetPlayback(bool playing)
+    {
+        Playing = playing;
+        // Pause leaves the existing collapse timer in charge of the return to Idle.
+        if (!playing || _baseMode != Mode.Idle) return;
+        _baseMode = Mode.Compact;
+        if (Current == null) Changed?.Invoke();
+    }
+
     public Notice? Current { get; private set; }
     public Mode Mode => Current == null ? _baseMode : Mode.Contextual;
     public event Action? Changed;
@@ -24,7 +36,7 @@ public sealed class IslandState
         if (_idleEnabled == enabled) return;
         _idleEnabled = enabled;
         if (_baseMode is Mode.Compact or Mode.Idle)
-            _baseMode = enabled ? Mode.Idle : Mode.Compact;
+            _baseMode = Rest;
     }
 
     public void Wake()
@@ -37,7 +49,7 @@ public sealed class IslandState
     public void Leave(bool autoCollapse)
     {
         if (Current != null || _baseMode == Mode.Idle || (_baseMode == Mode.Expanded && !autoCollapse)) return;
-        var next = _idleEnabled ? Mode.Idle : Mode.Compact;
+        var next = Rest;
         if (_baseMode == next) return;
         _baseMode = next;
         Changed?.Invoke();
@@ -72,7 +84,7 @@ public sealed class IslandState
     {
         _pending.Clear();
         Current = null;
-        _baseMode = _idleEnabled ? Mode.Idle : Mode.Compact;
+        _baseMode = Rest;
         Changed?.Invoke();
     }
 }

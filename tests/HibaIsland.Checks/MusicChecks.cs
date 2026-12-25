@@ -11,6 +11,23 @@ internal static partial class Program
 {
     private static async Task CheckMusic()
     {
+        var state = new IslandState();
+        state.ConfigureIdle(true);
+        state.SetPlayback(true);
+        Check(state.Mode == Mode.Compact, "Playback wakes idle notch");
+        state.Toggle();
+        state.Leave(true);
+        state.Leave(true);
+        Check(state.Mode == Mode.Compact, "Playback holds compact after panel collapse");
+        state.SetPlayback(false);
+        Check(state.Mode == Mode.Compact, "Pause waits for idle delay");
+        state.Leave(true);
+        Check(state.Mode == Mode.Idle, "Idle restored after pause");
+        state.Notify(Notice.Example);
+        state.SetPlayback(true);
+        Check(state.Mode == Mode.Contextual, "Playback preserves notification");
+        state.Dismiss();
+        Check(state.Mode == Mode.Compact, "Notification returns to playing capsule");
         var lyrics = Lyrics.Parse("[offset:+100]\n[00:02.30][00:04.300]B\n[00:01.1]A");
         Check(lyrics.Length == 3 && Lyrics.Index(lyrics, .9) == -1 && Lyrics.Index(lyrics, 1) == 0 &&
             Lyrics.Index(lyrics, 2.2) == 1 && Lyrics.Index(lyrics, 4.2) == 2, "LRC order, offset, fractions and repeated time stamps");
@@ -65,8 +82,10 @@ internal static partial class Program
         island.Start();
         await Task.Delay(350);
         var visual = Descendants<MusicEdge>(island.Surface).Single();
+        prefs.GlowBrightness = 100;
         visual.Update(prefs, true, true, null, cover, colors);
-        await Task.Delay(650);
+        await Task.Delay(1250);
+        Check(visual.Light == 1, "Maximum glow reaches full brightness");
         Save(island, "music-glow-fixture");
         visual.Stop();
         vm.State.Toggle();
@@ -93,6 +112,16 @@ internal static partial class Program
         }
         else Check(Descendants<TextBlock>(stage).Any(b => b.Text == music.Message), "Empty state");
         await Task.Delay(450);
+        if (music.Current?.Playing == true)
+        {
+            prefs.IdleEnabled = true;
+            island.Apply(prefs);
+            vm.State.Leave(true);
+            await Task.Delay(prefs.IdleDelayMs + 500);
+            if (music.Current?.Playing == true)
+                Check(vm.State.Mode == Mode.Compact && island.Surface.ActualWidth == 260,
+                    "Live playback keeps capsule after idle timeout");
+        }
         prefs.Tiles.Single(t => t.Id == "music").Enabled = false;
         island.Apply(prefs);
         Check(!services["music"].Running && music.Current == null && music.Lines.Length == 0, "Disabled player releases data");

@@ -107,20 +107,26 @@ internal sealed class MusicEdge : FrameworkElement
                     double position = ((half == 0 ? offset/2 : 1-offset/2) + 1 - _phase) % 1 * 3;
                     int j = (int)position;
                     var c = Blend(_colors[j], _colors[(j+1)%3], position-j);
-                    brush.GradientStops.Add(new(Blend(c, Colors.White, .18), offset));
+                    double peak = Math.Max(c.R, Math.Max(c.G, c.B));
+                    double gain = 1 + _light * Math.Max(0, 230 / Math.Max(peak, 40) - 1);
+                    byte Boost(byte channel) => (byte)Math.Round(channel * gain);
+                    var bright = Color.FromRgb(Boost(c.R), Boost(c.G), Boost(c.B));
+                    brush.GradientStops.Add(new(Blend(bright, Colors.White, .18 + .16 * _light), offset));
                 }
                 brush.Freeze();
-                dc.PushClip(new RectangleGeometry(new Rect(-6, half == 0 ? -6 : h/2, w+12, h/2+6)));
+                dc.PushClip(new RectangleGeometry(new Rect(-13, half == 0 ? -13 : h/2, w+26, h/2+13)));
                 void Stroke(double thickness, double opacity)
                 {
                     dc.PushOpacity(_light * opacity);
                     dc.DrawGeometry(null, new Pen(brush, thickness) { LineJoin = PenLineJoin.Round }, path);
                     dc.Pop();
                 }
-                Stroke(10, .035);
-                Stroke(6, .07);
-                Stroke(3, .14);
-                Stroke(1.45, .94);
+                Stroke(24, .045);
+                Stroke(18, .085);
+                Stroke(13, .14);
+                Stroke(9, .22);
+                Stroke(5, .37);
+                Stroke(1.6 + _light, 1);
                 dc.Pop();
             }
         }

@@ -26,8 +26,10 @@ internal static partial class Program
         var vm = new IslandViewModel();
         using var services = new SystemModules(dir, new Mixer(), new PowerFake(), vm.Events);
         vm.Systems = services;
-        using var manager = new ModuleManager(services.All, Errors.Add);
-        var island = new IslandWindow(vm, prefs, manager);
+        // Keep the original layout without monitoring live playback during Idle tests.
+        using var manager = new ModuleManager(services.All.Select(m => m.Descriptor.Id == "music"
+            ? new DemoModule(m.Descriptor) : m), Errors.Add);
+        var island = new IslandWindow(vm, prefs, manager) { TabStripAt = _ => false };
         // Keep real desktop input out of deterministic timing tests.
         island.SourceInitialized += (_, _) => SetWindowLong(island.Handle, -20, GetWindowLong(island.Handle, -20) | 0x20);
         island.Start();

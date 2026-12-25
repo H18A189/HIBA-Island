@@ -160,9 +160,11 @@ public partial class IslandWindow : Window
         Desktop.PassThrough(_handle, false);
     }
 
+    internal Func<Point, bool> TabStripAt { get; init; } = Desktop.TabStripAt;
+
     private void CheckTabs()
     {
-        if (!CanWake || _prefs.AtBottom || !Desktop.TabStripAt(Stage.PointToScreen(new(Stage.ActualWidth/2, 0))))
+        if (!CanWake || _prefs.AtBottom || !TabStripAt(Stage.PointToScreen(new(Stage.ActualWidth/2, 0))))
         {
             if (_tabs.IsEnabled) CancelHover();
             return;
@@ -202,8 +204,16 @@ public partial class IslandWindow : Window
 
     private void UpdateEdge()
     {
+        if (_closed) return;
+        bool playing = _vm.Systems is { } systems && systems["music"].Running && systems.Music.Current?.Playing == true;
+        if (_vm.State.Playing != playing)
+        {
+            _vm.State.SetPlayback(playing);
+            if (_target != null) UpdateGrip(_target);
+            ScheduleCollapse();
+        }
         _vm.RefreshTemperature();
-        if (!IsVisible || _closed || _vm.Systems?.Music is not { } music || !_vm.Systems["music"].Running)
+        if (!IsVisible || _vm.Systems?.Music is not { } music || !_vm.Systems["music"].Running)
         {
             _edge.Stop();
             return;
@@ -375,7 +385,7 @@ public partial class IslandWindow : Window
     private bool CanCollapse => !_closed && IsVisible && !_settingsOpen && !_editing && !_vm.PlayerPickerOpen &&
         !HitZone.IsMouseOver && !HitZone.IsMouseCaptureWithin && _vm.State.Mode switch
         {
-            Mode.Compact => _prefs.IdleEnabled,
+            Mode.Compact => _prefs.IdleEnabled && !_vm.State.Playing,
             Mode.Expanded => _prefs.AutoCollapse,
             _ => false
         };
@@ -457,7 +467,7 @@ public partial class IslandWindow : Window
     private void UpdateGrip(Scene scene)
     {
         // Only the original notch footprint remains clickable when the active pill moves away.
-        EdgeGrip.Visibility = _prefs.IdleEnabled && EdgeGrip.Height > 0 && _vm.State.Mode == Mode.Compact
+        EdgeGrip.Visibility = _prefs.IdleEnabled && !_vm.State.Playing && EdgeGrip.Height > 0 && _vm.State.Mode == Mode.Compact
             ? Visibility.Visible : Visibility.Collapsed;
         Stage.Cursor = scene.Idle ? Cursors.Hand : null;
     }
