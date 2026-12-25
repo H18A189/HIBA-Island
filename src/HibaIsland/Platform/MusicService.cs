@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using System.Threading;
 using System.Windows.Media.Imaging;
 using Windows.Media.Control;
 using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
@@ -41,6 +42,13 @@ internal sealed class MusicService
     public BitmapSource? Cover { get; private set; }
     public Color[] Swatches { get; private set; } = [];
     public string PlainText { get; private set; } = "";
+    internal string LyricSource { get; private set; } = "";
+    internal bool LoadingLyrics => _lookup != null;
+    private readonly LrcLib _library = new();
+    private CancellationTokenSource? _lookup;
+    private Song? _requested;
+    private bool _imported;
+    private DateTime _retry;
     public Color Tint { get; private set; }
     public string Message { get; private set; } = "Подключение к Windows…";
     public string Feedback { get; private set; } = "";
@@ -64,6 +72,7 @@ internal sealed class MusicService
         else
         {
             _timer.Stop();
+            CancelLookup();
             Watch(null);
             if (_manager != null)
             {
@@ -79,11 +88,15 @@ internal sealed class MusicService
         Show(false);
         _manual = null;
         Players = [];
+        _library.Clear();
         ResetTrack();
     }
 
     private void ResetTrack()
     {
+        CancelLookup();
+        _imported = false;
+        LyricSource = "";
         Current = null;
         PlainText = "";
         Swatches = [];
@@ -92,6 +105,51 @@ internal sealed class MusicService
         Cover = null;
         Tint = Colors.Transparent;
         Feedback = "";
+    }
+
+    private void CancelLookup()
+    {
+        _lookup?.Cancel();
+        _lookup = null;
+        _requested = null;
+        _retry = default;
+    }
+
+    private async void LoadLyrics(Song song)
+    {
+        if (_imported || (_requested == song && (_lookup != null || _retry > DateTime.UtcNow))) return;
+        CancelLookup();
+        _requested = song;
+        _retry = DateTime.MaxValue;
+        using var request = new CancellationTokenSource();
+        _lookup = request;
+        Lines = [];
+        PlainText = LyricSource = "";
+        try
+        {
+            var local = await Task.Run(() => Lyrics.Find(_lyricsFolder, song.Artist, song.Title), request.Token);
+            if (request != _lookup) return;
+            var found = local.Timed.Length > 0 || local.Plain.Length > 0
+                ? new SongText(local.Timed, local.Plain, "Локальный файл")
+                : await _library.Lookup(song, request.Token);
+            if (request != _lookup) return;
+            (Lines, PlainText, LyricSource) = found;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { return; }
+        catch (Exception)
+        {
+            if (request != _lookup) return;
+            LyricSource = "LRCLIB недоступен";
+            _retry = DateTime.UtcNow.AddMinutes(1);
+        }
+        finally
+        {
+            if (request == _lookup)
+            {
+                _lookup = null;
+                Changed?.Invoke();
+            }
+        }
     }
 
     private void Watch(Player? player)
@@ -182,15 +240,7 @@ internal sealed class MusicService
             var s = best.Player.Session;
             var m = best.Meta;
             var key = string.Join("\n", best.Player.Id, m.Title, m.Artist, m.AlbumTitle, m.TrackNumber);
-            if (key != Current?.Id)
-            {
-                ResetTrack();
-                var artist = m.Artist;
-                var title = m.Title;
-                var local = await Task.Run(() => Lyrics.Find(_lyricsFolder, artist, title));
-                if (version != _generation) return;
-                (Lines, PlainText) = local;
-            }
+            if (key != Current?.Id) ResetTrack();
             var info = s.GetPlaybackInfo();
             var c = info.Controls;
             var t = s.GetTimelineProperties();
@@ -204,6 +254,7 @@ internal sealed class MusicService
                 c.IsPlaybackPositionEnabled && end > start && min < end && max > start && max > min,
                 start, end, t?.Position ?? start, t?.LastUpdatedTime ?? default, info.PlaybackRate ?? 1, min, max);
             Message = "";
+            LoadLyrics(new(m.Artist ?? "", m.Title, m.AlbumTitle ?? "", (int)Math.Round(Current.Duration)));
             Changed?.Invoke();
             if (_coverId != key && m.Thumbnail != null)
             {
@@ -305,7 +356,15 @@ internal sealed class MusicService
     public void Import(string path, string track)
     {
         if (track != Current?.Id) return;
-        try { Lines = Lyrics.Load(path); PlainText = ""; Feedback = ""; }
+        try
+        {
+            var lines = Lyrics.Load(path);
+            CancelLookup();
+            _imported = true;
+            Lines = lines;
+            PlainText = Feedback = "";
+            LyricSource = "Импорт LRC";
+        }
         catch (Exception) { Feedback = "Нужен файл LRC с временными метками"; }
         Changed?.Invoke();
     }

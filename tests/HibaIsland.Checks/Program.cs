@@ -44,6 +44,7 @@ internal static partial class Program
             try
             {
                 if (args.Contains("--interactive")) await CheckPointer();
+                else if (args.Contains("--lyrics")) await CheckLyrics(args);
                 else if (args.Contains("--music")) await CheckMusic();
                 else if (args.Contains("--notch")) await CheckNotch();
                 else if (args.Contains("--typing")) await CheckTyping();

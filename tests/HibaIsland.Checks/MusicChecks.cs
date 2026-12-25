@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows;
@@ -9,6 +10,89 @@ using HibaIsland.Views;
 
 internal static partial class Program
 {
+    // Explicit online integration check. Never print or save song lyrics.
+    private static async Task CheckLyrics(string[] args)
+    {
+        if (args.Contains("--catalog"))
+        {
+            var library = new LrcLib();
+            foreach (var song in new Song[] { new("5opka, MellSher", "XXL", "", 153),
+                new("Adele", "Hello", "25", 295), new("Coldplay", "Yellow", "Parachutes", 267) })
+            {
+                var result = await library.Lookup(song, CancellationToken.None);
+                Console.WriteLine($"{song.Artist} / {song.Title} | {result.Source} | lines={result.Lines.Length} plain={result.Plain.Length}");
+                Check(result != SongText.Empty, "Online catalog match");
+                Check(ReferenceEquals(result, await library.Lookup(song, CancellationToken.None)), "Cache hit");
+            }
+            return;
+        }
+        var music = new MusicService(Path.Combine(Output, Guid.NewGuid().ToString()));
+        try
+        {
+            music.Show(true);
+            await Task.Delay(750);
+            if (args.Contains("--browser"))
+            {
+                var browser = music.Players.FirstOrDefault(p => p.Id.Contains("browser", StringComparison.OrdinalIgnoreCase)
+                    || p.Id.Contains("chrome", StringComparison.OrdinalIgnoreCase) || p.Id.Contains("msedge", StringComparison.OrdinalIgnoreCase));
+                Check(browser != null, "Browser GSMTC session");
+                music.Select(browser);
+                await Task.Delay(500);
+            }
+            for (int i = 0; i < 240 && (music.Current == null || music.LoadingLyrics); i++) await Task.Delay(100);
+            var t = music.Current ?? throw new InvalidOperationException("No GSMTC track");
+            int Index() => Lyrics.Index(music.Lines, music.Current!.Seconds(DateTimeOffset.UtcNow));
+            Console.WriteLine($"{music.Selected?.Id} | {t.Artist} / {t.Title} | {t.Duration:F1}s | {music.LyricSource} | lines={music.Lines.Length} plain={music.PlainText.Length} index={Index()}");
+            Check(music.LyricSource.StartsWith("LRCLIB #") && (music.Lines.Length > 0 || music.PlainText.Length > 0),
+                "Automatic lyrics via GSMTC without import");
+            if (args.Contains("--watch"))
+            {
+                var oldLines = music.Lines;
+                bool clear = false;
+                music.Changed += () =>
+                {
+                    if (music.Current is { } next && next.Id != t.Id && music.LoadingLyrics)
+                        clear |= music.Lines.Length == 0 && music.PlainText.Length == 0;
+                };
+                for (int i = 0; i < 1800 && (music.Current == null || music.Current.Id == t.Id ||
+                    string.IsNullOrWhiteSpace(music.Current.Artist) || music.LoadingLyrics); i++)
+                    await Task.Delay(100);
+                Check(clear && !ReferenceEquals(oldLines, music.Lines), "Old lyrics cleared during track change");
+                Console.WriteLine($"{music.Current?.Artist} / {music.Current?.Title} | {music.LyricSource} | lines={music.Lines.Length} plain={music.PlainText.Length}");
+                Check(music.LyricSource.StartsWith("LRCLIB #"), "Second track loaded automatically");
+            }
+            if (args.Contains("--transport") && music.Current?.Id == t.Id && t.Playing && t.Pause && t.Play && t.Seek && music.Lines.Length > 5)
+            {
+                double resume = t.Seconds(DateTimeOffset.UtcNow);
+                music.Command("Pause");
+                try
+                {
+                    await Task.Delay(900);
+                    int paused = Index();
+                    if (music.Current is { Playing: false } stopped) resume = stopped.Seconds(DateTimeOffset.UtcNow);
+                    await Task.Delay(1100);
+                    Check(music.Current is { Playing: false } && Index() == paused, "Paused line stays fixed");
+                    if (music.Current?.Id != t.Id) throw new InvalidOperationException("Track changed");
+                    music.Command("Seek", .45);
+                    await Task.Delay(1400);
+                    Check(Math.Abs(music.Current.Seconds(DateTimeOffset.UtcNow) - t.Duration*.45) < 2 &&
+                        Index() == Lyrics.Index(music.Lines, t.Duration*.45), $"Seek line {paused} -> {Index()}");
+                }
+                finally
+                {
+                    if (music.Current?.Id == t.Id)
+                    {
+                        music.Command("Seek", resume/t.Duration);
+                        await Task.Delay(500);
+                        music.Command("Play");
+                        await Task.Delay(700);
+                    }
+                }
+            }
+        }
+        finally { music.Stop(); }
+    }
+
     private static async Task CheckMusic()
     {
         var state = new IslandState();
@@ -29,6 +113,14 @@ internal static partial class Program
         state.Dismiss();
         Check(state.Mode == Mode.Compact, "Notification returns to playing capsule");
         var lyrics = Lyrics.Parse("[offset:+100]\n[00:02.30][00:04.300]B\n[00:01.1]A");
+        var song = new Song("A", "B", "C", 100);
+        var exact = new LrcLib.Entry(1, "B", "A", "C", 100, "[00:01]a\n[00:02]b", null, false);
+        Check(LrcLib.Match(song, [exact with { Duration = 105 }, exact with { ArtistName = "X" }]) == SongText.Empty,
+            "Reject wrong version or artist");
+        Check(LrcLib.Match(song, [exact with { AlbumName = "Z", Id = 2 }, exact]).Source == "LRCLIB #1",
+            "Exact album priority");
+        Check(LrcLib.Match(song, [exact with { SyncedLyrics = null, PlainLyrics = "abc" }]) is { Plain: "abc", Lines.Length: 0 },
+            "Untimed response stays plain");
         Check(lyrics.Length == 3 && Lyrics.Index(lyrics, .9) == -1 && Lyrics.Index(lyrics, 1) == 0 &&
             Lyrics.Index(lyrics, 2.2) == 1 && Lyrics.Index(lyrics, 4.2) == 2, "LRC order, offset, fractions and repeated time stamps");
         Check(MusicService.IsYandex("Яндекс Музыка.exe", null) && MusicService.IsYandex("ru.yandex.desktop.music", null) &&
@@ -81,13 +173,17 @@ internal static partial class Program
         island.SourceInitialized += (_, _) => SetWindowLong(island.Handle, -20, GetWindowLong(island.Handle, -20) | 0x20);
         island.Start();
         await Task.Delay(350);
-        var visual = Descendants<MusicEdge>(island.Surface).Single();
+        // Live metadata can arrive during this fixture. Use a separate visual for the synthetic cover.
+        var host = (Grid)island.Surface;
+        var visual = new MusicEdge { Corners = new CornerRadius(22) };
+        host.Children.Add(visual);
         prefs.GlowBrightness = 100;
         visual.Update(prefs, true, true, null, cover, colors);
         await Task.Delay(1250);
         Check(visual.Light == 1, "Maximum glow reaches full brightness");
         Save(island, "music-glow-fixture");
         visual.Stop();
+        host.Children.Remove(visual);
         vm.State.Toggle();
         await Task.Delay(2200);
         var music = services.Music;
@@ -103,6 +199,15 @@ internal static partial class Program
             Click(stage, "Яндекс Музыка");
             await Task.Delay(650);
             Check(vm.State.Current?.Panel == "music", "Player detail");
+            for (int i = 0; i < 120 && music.LoadingLyrics; i++) await Task.Delay(100);
+            if (music.LyricSource.StartsWith("LRCLIB #"))
+            {
+                var displayed = Descendants<TextBlock>(stage).Select(b => b.Text).ToHashSet();
+                Check(displayed.Any(text => text.Contains(music.LyricSource)) &&
+                    (music.Lines.Any(line => line.Text.Length > 0 && displayed.Contains(line.Text)) ||
+                    music.PlainText.Length > 0 && displayed.Contains(music.PlainText)),
+                    $"Automatic lyrics visible in player ({music.LyricSource}, timed={music.Lines.Length})");
+            }
             var sample = Path.Combine(Output, "timing.lrc");
             File.WriteAllText(sample, "[00:00.00]A\n[00:01.00]B\n[00:02.00]C");
             music.Import(sample, current.Id);

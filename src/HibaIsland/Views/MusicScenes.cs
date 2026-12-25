@@ -96,6 +96,8 @@ internal sealed partial class Scenes
         var karaoke = Scroll(388, 108, verses);
         int currentLine = -2;
         Lyric[] lastLines = [];
+        string? lastPlain = null, lastTrack = null;
+        bool wasLoading = false;
         void Import()
         {
             if (music.Current is not { } track) return;
@@ -126,12 +128,19 @@ internal sealed partial class Scenes
             if (!expanded) return;
             var lines = music.Lines;
             int index = position ? Lyrics.Index(lines, seconds) : -1;
-            hint.Text = music.Feedback != "" ? music.Feedback : music.PlainText.Length > 0 ? "Текст · без синхронизации" : lines.Length == 0 ? "Караоке · локальный LRC" :
-                !position ? "Плеер не сообщает позицию" : "Караоке · синхронизация по времени";
-            if (currentLine == index && ReferenceEquals(lastLines, lines)) return;
+            hint.Text = music.Feedback != "" ? music.Feedback : music.LoadingLyrics ? "Поиск текста…" :
+                music.PlainText.Length > 0 ? $"{music.LyricSource} · без синхронизации" :
+                lines.Length == 0 ? (music.LyricSource == "" ? "Караоке · текст не найден" : music.LyricSource) :
+                !position ? "Плеер не сообщает позицию" : $"Караоке · {music.LyricSource}";
+            if (currentLine == index && ReferenceEquals(lastLines, lines) && lastPlain == music.PlainText &&
+                lastTrack == track?.Id && wasLoading == music.LoadingLyrics) return;
+            lastPlain = music.PlainText;
+            lastTrack = track?.Id;
+            wasLoading = music.LoadingLyrics;
             currentLine = index;
             lastLines = lines;
             verses.Children.Clear();
+            if (music.LoadingLyrics) return;
             if (lines.Length == 0)
             {
                 var text = Label(music.PlainText.Length > 0 ? music.PlainText : "Выберите LRC для текущего трека или откройте «Текст песни» в меню Яндекс Музыки.", 348, 14);
