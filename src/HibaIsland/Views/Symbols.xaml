@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Geometry x:Key="Wave">M2 10V14 M7 6V18 M12 2V22 M17 7V17 M22 10V14</Geometry>
+ <Geometry x:Key="Shield">M12 2L21 6V12Q21 19 12 22Q3 19 3 12V6Z M8.5 11.5L11 14L15.8 9.5</Geometry>
+ <Geometry x:Key="Weather">M12 21H6A5 5 0 1 1 10.8 14.5A3.5 3.5 0 1 1 12 21 M10 8A7 7 0 0 1 16 2A5 5 0 0 0 22 9A7 7 0 0 1 18 14</Geometry>
+ <Geometry x:Key="Stars">M11 3L12.7 9.3L19 11L12.7 12.7L11 19L9.3 12.7L3 11L9.3 9.3Z M19 2V7 M16.5 4.5H21.5 M5 16V21 M2.5 18.5H7.5</Geometry>
+ <Geometry x:Key="Plane">M2 10L22 2L15 22L11 14Z M11 14L22 2</Geometry>
+ <Geometry x:Key="Pulse">M2 12H6L9 3L14 21L17 12H22</Geometry>
+ <Geometry x:Key="Wifi">M2 8Q12 -1 22 8 M5 12Q12 5 19 12 M8 16Q12 12 16 16 M12 20L12 20.25</Geometry>
+ <Geometry x:Key="Headset">M3 16V12A9 9 0 0 1 21 12V16 M3 14Q3 12 6 12Q8 12 8 14V19Q8 21 6 21Q3 21 3 18Z M21 14Q21 12 18 12Q16 12 16 14V19Q16 21 18 21Q21 21 21 18Z</Geometry>
+ <Geometry x:Key="Collapse">M4 6L10 12L4 18 M20 6L14 12L20 18</Geometry>
+ <Geometry x:Key="Sliders">M3 7H8 M13 7H21 M3 17H12 M17 17H21 M8 7A2.5 2.5 0 1 0 13 7A2.5 2.5 0 1 0 8 7 M12 17A2.5 2.5 0 1 0 17 17A2.5 2.5 0 1 0 12 17</Geometry>
+ <Geometry x:Key="Right">M9 6L15 12L9 18</Geometry>
+ <Geometry x:Key="Left">M15 6L9 12L15 18</Geometry>
+ <Geometry x:Key="Arrow">M6 18L18 6 M7 6H18V17</Geometry>
+ <Geometry x:Key="Next">M4 5L16 12L4 19Z M20 5V19</Geometry>
+ <Geometry x:Key="Previous">M20 5L8 12L20 19Z M4 5V19</Geometry>
+ <Geometry x:Key="Pause">M8.5 5V19 M15.5 5V19</Geometry>
+ <Geometry x:Key="Play">M6 4L19 12L6 20Z</Geometry>
+ <Geometry x:Key="Music">M9 17V6L21 3V15 M9 17A3.5 3 0 1 0 2 17A3.5 3 0 1 0 9 17 M21 15A3.5 3 0 1 0 14 15A3.5 3 0 1 0 21 15</Geometry>
+ <Geometry x:Key="Download">M12 2V16 M6 10L12 16L18 10 M3 15V21H21V15</Geometry>
+ <Geometry x:Key="Power">M12 2V12 M7 5A9 9 0 1 0 17 5</Geometry>
+ <Geometry x:Key="Note">M4 3H20V15L14 21H4Z M14 21V15H20 M8 8H16 M8 12H13</Geometry>
+ <Geometry x:Key="Copy">M7 6H3V22H16V19 M8 2H21V17H8Z M11 7H18 M11 11H16</Geometry>
+</ResourceDictionary>

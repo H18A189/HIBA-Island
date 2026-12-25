@@ -1,0 +1,23 @@
+<Window x:Class="HibaIsland.Views.IslandWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="HIBA Island" Width="320" Height="190" WindowStyle="None" ResizeMode="NoResize"
+ Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False"
+ AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI"
+ TextOptions.TextFormattingMode="Ideal" WindowStartupLocation="Manual">
+ <Grid x:Name="HitZone">
+  <Border x:Name="EdgeGrip" HorizontalAlignment="Center" VerticalAlignment="Top"
+          Background="#01000000" Visibility="Collapsed" Cursor="Hand"/>
+  <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Top">
+   <Grid.LayoutTransform><ScaleTransform x:Name="Scale"/></Grid.LayoutTransform>
+   <Border x:Name="Shadow" Margin="4,0,4,0" Background="#32070E1C" IsHitTestVisible="False">
+    <Border.RenderTransform><TranslateTransform Y="4"/></Border.RenderTransform>
+   </Border>
+   <Border x:Name="Glass" Background="{DynamicResource Glass}" BorderBrush="{DynamicResource Rim}" BorderThickness="1"/>
+   <Border x:Name="Notch" Background="Black" Opacity="0"/>
+   <Grid x:Name="Layer" RenderTransformOrigin="0.5,0.5">
+    <Grid.RenderTransform><ScaleTransform x:Name="ContentScale"/></Grid.RenderTransform>
+   </Grid>
+  </Grid>
+ </Grid>
+</Window>

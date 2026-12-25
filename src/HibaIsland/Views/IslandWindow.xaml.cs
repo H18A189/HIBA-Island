@@ -1,0 +1,399 @@
+using System.Diagnostics;
+using System.Windows.Input;
+using System.Windows.Interop;
+
+namespace HibaIsland.Views;
+
+public partial class IslandWindow : Window
+{
+    private readonly IslandViewModel _vm;
+    private readonly Scenes _scenes;
+    private readonly ModuleManager _modules;
+    private Preferences _prefs;
+    private readonly DispatcherTimer _collapse = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _notice = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer _desktop = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _minute = new();
+    private readonly Stopwatch _motion = new();
+    private readonly RectangleGeometry _clip = new();
+    private Scene? _target;
+    private (double Width, double Height, double Radius, double Opacity, double Idle) _from;
+    private double _activeInset, _radius;
+    private bool _settingsOpen;
+    private bool _swapped, _relocating, _hidden, _closed;
+    private nint _handle;
+    private nint _previousFocus;
+    private bool _editing;
+    private Display _display = null!;
+
+    public bool ManuallyHidden => _hidden;
+    internal bool Animating => _motion.IsRunning;
+    internal FrameworkElement Surface => Stage;
+    internal nint Handle => _handle;
+
+    public IslandWindow(IslandViewModel vm, Preferences prefs, ModuleManager modules)
+    {
+        _vm = vm;
+        _prefs = prefs;
+        _modules = modules;
+        _scenes = new(vm);
+        InitializeComponent();
+        DataContext = vm;
+        Layer.Clip = _clip;
+        HitZone.MouseEnter += (_, _) =>
+        {
+            _collapse.Stop();
+            if (!_motion.IsRunning) vm.State.Wake();
+        };
+        HitZone.MouseMove += (_, _) =>
+        {
+            if (vm.State.Mode == Mode.Idle) vm.State.Wake();
+        };
+        HitZone.MouseLeave += (_, _) => ScheduleCollapse();
+        HitZone.IsMouseCaptureWithinChanged += (_, _) => ScheduleCollapse();
+        HitZone.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; vm.Events.Edit(); };
+        HitZone.PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left && vm.State.Mode is Mode.Idle or Mode.Compact)
+            {
+                // A short click may arrive before the compact content has faded in.
+                e.Handled = true;
+                vm.State.Toggle();
+                return;
+            }
+            if (e.ChangedButton != MouseButton.Middle) return;
+            e.Handled = true;
+            vm.Events.Post(Notice.Example);
+        };
+        _collapse.Tick += (_, _) =>
+        {
+            _collapse.Stop();
+            if (CanCollapse) vm.State.Leave(_prefs.AutoCollapse);
+        };
+        _notice.Tick += (_, _) => vm.State.Dismiss();
+        _desktop.Tick += (_, _) => RefreshVisibility();
+        _minute.Tick += (_, _) => UpdateClock();
+        vm.State.Changed += OnStateChanged;
+        vm.PageChanged += () => { Transition(_scenes.Create()); UpdateModules(); };
+        vm.Events.Posted += vm.State.Notify;
+        if (vm.Systems != null) vm.Systems.Power.Changed += OnPowerChanged;
+        SourceInitialized += (_, _) =>
+        {
+            _handle = new WindowInteropHelper(this).Handle;
+            if (vm.Systems != null) vm.Systems.Handle = _handle;
+            Desktop.PreventActivation(_handle);
+            HwndSource.FromHwnd(_handle)!.AddHook(WindowMessage);
+        };
+        DpiChanged += (_, _) => SchedulePlacement();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) { FinishMotion(); EndInput(); }
+            ScheduleCollapse();
+            UpdateModules();
+        };
+        PreviewMouseLeftButtonDown += StartInput;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _vm.State.Current?.Panel != null)
+            {
+                e.Handled = true;
+                _vm.State.Dismiss();
+            }
+        };
+        Deactivated += (_, _) => EndInput();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _scenes.DetachPanel();
+            FinishMotion();
+            _desktop.Stop();
+            _minute.Stop();
+            _notice.Stop();
+            _collapse.Stop();
+            vm.Events.Posted -= vm.State.Notify;
+            vm.State.Changed -= OnStateChanged;
+            if (vm.Systems != null) vm.Systems.Power.Changed -= OnPowerChanged;
+        };
+    }
+
+    private bool _timerActive;
+    private void OnPowerChanged()
+    {
+        bool active = _vm.Systems?.Power.Scheduled != null;
+        if (active == _timerActive) return;
+        _timerActive = active;
+        if (!_closed && _target != null && _vm.State.Mode == Mode.Compact) Transition(_scenes.Create());
+    }
+
+    private void StartInput(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm.State.Current?.Panel == null) return;
+        for (var node = e.OriginalSource as DependencyObject; node is Visual; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is not TextBox field) continue;
+            if (!_editing)
+            {
+                _previousFocus = Desktop.GetForegroundWindow();
+                _editing = true;
+                Desktop.AllowTextInput(_handle);
+                Activate();
+            }
+            field.Focus();
+            break;
+        }
+    }
+
+    private void EndInput()
+    {
+        if (!_editing) return;
+        _editing = false;
+        if (Desktop.GetForegroundWindow() == _handle && _previousFocus != 0)
+            Desktop.SetForegroundWindow(_previousFocus);
+        Desktop.PreventActivation(_handle);
+    }
+
+    private void UpdateModules()
+    {
+        if (_vm.Systems == null || _closed) return;
+        string? panel = IsVisible ? _vm.State.Current?.Panel : null;
+        List<string> ids = [];
+        if (panel != null) ids.Add(panel);
+        else if (IsVisible && _vm.State.Mode == Mode.Expanded)
+            foreach (var column in _vm.Page.Columns)
+            {
+                ids.Add(column.First.Id);
+                if (column.Second != null) ids.Add(column.Second.Id);
+            }
+        _vm.Systems.Show(ids, panel);
+    }
+
+    private nint WindowMessage(nint hwnd, int message, nint w, nint l, ref bool handled)
+    {
+        switch (message)
+        {
+            case 0x0021: // WM_MOUSEACTIVATE
+                handled = true;
+                return 3; // MA_NOACTIVATE, deliver the click
+            case 0x007E: // WM_DISPLAYCHANGE
+            case 0x001A: // WM_SETTINGCHANGE
+                SchedulePlacement();
+                break;
+        }
+        return 0;
+    }
+
+    public void Start()
+    {
+        new WindowInteropHelper(this).EnsureHandle();
+        UpdateClock();
+        Apply(_prefs);
+    }
+
+    private void UpdateClock()
+    {
+        _vm.Tick();
+        _minute.Interval = TimeSpan.FromSeconds(60 - DateTime.Now.Second);
+        _minute.Start();
+    }
+
+    private void SchedulePlacement()
+    {
+        if (_relocating || _closed) return;
+        _relocating = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            _relocating = false;
+            if (!_closed) Apply(_prefs);
+        }, DispatcherPriority.Background);
+    }
+
+    public void Apply(Preferences prefs)
+    {
+        _prefs = prefs;
+        Palette.Apply(prefs);
+        _display = Desktop.Resolve(prefs.Monitor);
+        var work = _display.Work;
+        // Move to the intended display first so Windows reports that display's DPI.
+        if (System.Windows.Forms.Screen.FromHandle(_handle).DeviceName != _display.Name)
+            Desktop.Place(_handle, _display, 320, 190, 0, prefs.AtBottom);
+        double dpi = Desktop.GetDpiForWindow(_handle) / 96d;
+        double scale = Math.Min(prefs.Scale / 100d, (work.Width - 16) / (820 * dpi));
+        Scale.ScaleX = Scale.ScaleY = scale;
+        Stage.VerticalAlignment = prefs.AtBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        EdgeGrip.VerticalAlignment = Stage.VerticalAlignment;
+        Notch.Background = new SolidColorBrush(Palette.ColorOf(prefs.NotchColor));
+        _vm.State.ConfigureIdle(prefs.IdleEnabled);
+        double px = scale * dpi;
+        var active = _modules.Apply(prefs.Tiles);
+        _vm.Arrange(active, Math.Min(1350, (work.Width - 20) / px));
+        _scenes.Invalidate(prefs);
+        int width = (int)Math.Ceiling(Math.Max(820, _vm.Pages.Max(p => p.Width)) * px) + 4;
+        // Keep the HWND fixed while the visible surface moves between edge and saved inset.
+        var placement = _display;
+        int extra = 0;
+        if (prefs.IdleEnabled && !prefs.AtBottom)
+        {
+            extra = work.Top - _display.Bounds.Top;
+            placement = _display with { Work = System.Drawing.Rectangle.FromLTRB(
+                work.Left, _display.Bounds.Top, work.Right, work.Bottom) };
+        }
+        _activeInset = prefs.IdleEnabled ? prefs.Offset + extra / dpi : 0;
+        EdgeGrip.Width = prefs.NotchWidth * scale;
+        EdgeGrip.Height = Math.Min(prefs.NotchHeight * scale, _activeInset + (prefs.AtBottom ? 5 : 0));
+        Desktop.Place(_handle, placement, width, (int)Math.Ceiling(252 * px + (6 + _activeInset) * dpi),
+            prefs.IdleEnabled ? 0 : (int)Math.Round(prefs.Offset * dpi), prefs.AtBottom);
+        FinishMotion();
+        _target = _scenes.Create();
+        ShowScene(_target);
+        ScheduleCollapse();
+        _desktop.IsEnabled = prefs.HideInFullscreen;
+        RefreshVisibility();
+        UpdateModules();
+        Dispatcher.InvokeAsync(() => { if (!_closed) _scenes.PreparePage(); }, DispatcherPriority.ApplicationIdle);
+    }
+
+    public void SetHidden(bool hidden)
+    {
+        _hidden = hidden;
+        RefreshVisibility();
+    }
+
+    private void RefreshVisibility()
+    {
+        if (_closed) return;
+        bool visible = !_hidden && (!_prefs.HideInFullscreen || !Desktop.IsFullscreen(_display, _handle, Desktop.GetForegroundWindow()));
+        if (visible && !IsVisible) { UpdateClock(); Show(); }
+        if (!visible && IsVisible) Hide();
+    }
+
+    public void SetSettingsOpen(bool open)
+    {
+        _settingsOpen = open;
+        ScheduleCollapse();
+    }
+
+    private bool CanCollapse => !_closed && IsVisible && !_settingsOpen && !_editing &&
+        !HitZone.IsMouseOver && !HitZone.IsMouseCaptureWithin && _vm.State.Mode switch
+        {
+            Mode.Compact => _prefs.IdleEnabled,
+            Mode.Expanded => _prefs.AutoCollapse,
+            _ => false
+        };
+
+    private void ScheduleCollapse()
+    {
+        _collapse.Stop();
+        if (!CanCollapse) return;
+        _collapse.Interval = TimeSpan.FromMilliseconds(_prefs.IdleEnabled ? _prefs.IdleDelayMs : 3000);
+        _collapse.Start();
+    }
+
+    private void OnStateChanged()
+    {
+        EndInput();
+        _notice.Stop();
+        if (_vm.State.Mode == Mode.Idle && HitZone.IsMouseOver && !_settingsOpen)
+        {
+            _vm.State.Wake();
+            return;
+        }
+        if (_vm.State.Current is { Panel: null } n)
+        {
+            _notice.Interval = TimeSpan.FromSeconds(n.IsDetail ? 6 : 4);
+            _notice.Start();
+        }
+        ScheduleCollapse();
+        Transition(_scenes.Create());
+        UpdateModules();
+    }
+
+    private void Transition(Scene next)
+    {
+        _target = next;
+        if (!IsVisible || !SystemParameters.ClientAreaAnimation)
+        {
+            FinishMotion();
+            ShowScene(next);
+            return;
+        }
+        _from = (Stage.Width, Stage.Height, _radius, Layer.Opacity, Notch.Opacity);
+        UpdateGrip(next);
+        _swapped = false;
+        if (!_motion.IsRunning) CompositionTarget.Rendering += RenderFrame;
+        _motion.Restart();
+    }
+
+    private void RenderFrame(object? sender, EventArgs e)
+    {
+        if (_target is not { } target) return;
+        double t = Math.Clamp(_motion.Elapsed.TotalMilliseconds / _prefs.AnimationMs, 0, 1);
+        if (t >= 1) { FinishMotion(); return; }
+        // Keep the text at its natural width. Fade before changing the visual tree.
+        double phase = Math.Clamp((t - .12) / .86, 0, 1);
+        double k = 1 - Math.Pow(1 - phase, 4) * (1 + 4 * phase);
+        double Mix(double a, double b) => a + (b - a) * k;
+        ResizeGlass(Mix(_from.Width, target.Width), Mix(_from.Height, target.Height),
+            Mix(_from.Radius, target.Radius), Mix(_from.Idle, target.Idle ? 1 : 0));
+        if (t < .18)
+        {
+            Layer.Opacity = _from.Opacity * (1 - t / .18);
+            return;
+        }
+        if (!_swapped) { Mount(target); _swapped = true; }
+        double fade = Math.Clamp((t - .34) / .63, 0, 1);
+        Layer.Opacity = fade * fade * (3 - 2 * fade);
+        ContentScale.ScaleX = Math.Min(1, Stage.Width / target.Width);
+        ContentScale.ScaleY = Math.Min(1, Stage.Height / target.Height);
+    }
+
+    private void Mount(Scene scene)
+    {
+        Layer.Children.Clear();
+        Layer.Width = scene.Width;
+        Layer.Height = scene.Height;
+        Layer.HorizontalAlignment = HorizontalAlignment.Center;
+        Layer.VerticalAlignment = VerticalAlignment.Center;
+        _clip.Rect = new(0, 0, scene.Width, scene.Height);
+        _clip.RadiusX = _clip.RadiusY = scene.Radius;
+        Layer.Children.Add(scene.Content);
+    }
+
+    private void UpdateGrip(Scene scene)
+    {
+        // Only the original notch footprint remains clickable when the active pill moves away.
+        EdgeGrip.Visibility = _prefs.IdleEnabled && EdgeGrip.Height > 0 && _vm.State.Mode == Mode.Compact
+            ? Visibility.Visible : Visibility.Collapsed;
+        Stage.Cursor = scene.Idle ? Cursors.Hand : null;
+    }
+
+    private void ResizeGlass(double width, double height, double radius, double idle)
+    {
+        Stage.Width = width;
+        Stage.Height = height;
+        _radius = radius;
+        double flat = radius * (1 - idle);
+        var corners = _prefs.AtBottom ? new CornerRadius(radius, radius, flat, flat)
+            : new CornerRadius(flat, flat, radius, radius);
+        Notch.CornerRadius = Glass.CornerRadius = Shadow.CornerRadius = corners;
+        Notch.Opacity = idle;
+        Glass.Opacity = Shadow.Opacity = 1 - idle;
+        double gap = (_activeInset + (_prefs.AtBottom ? 5 : 0)) * (1 - idle);
+        Stage.Margin = _prefs.AtBottom ? new(0, 0, 0, gap) : new(0, gap, 0, 0);
+    }
+
+    private void ShowScene(Scene scene)
+    {
+        ResizeGlass(scene.Width, scene.Height, scene.Radius, scene.Idle ? 1 : 0);
+        UpdateGrip(scene);
+        if (Layer.Children.Count == 0 || Layer.Children[0] != scene.Content) Mount(scene);
+        Layer.Opacity = ContentScale.ScaleX = ContentScale.ScaleY = 1;
+    }
+
+    private void FinishMotion()
+    {
+        if (!_motion.IsRunning) return;
+        CompositionTarget.Rendering -= RenderFrame;
+        _motion.Reset();
+        if (_target != null) ShowScene(_target);
+    }
+}

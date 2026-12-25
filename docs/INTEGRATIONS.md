@@ -1,0 +1,38 @@
+# Источники и ограничения
+
+## Проверено в V0.1
+
+Локальные часы и дата читаются из DateTime.Now, формат даты — ru-RU. Проверены отображение, обновление интерфейса, перенос окна по данным Screen и GetDpiForWindow, пробное полноэкранное окно, JSON и очередь демонстрационных событий. Результаты проверок оболочки приведены в [журнале](../CHANGELOG.md). Системное размытие на данной версии Windows недоступно по [требованиям DWM](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type).
+
+## V0.2 System
+
+| Модуль | Реализованный источник | Проверка и ограничения |
+| --- | --- | --- |
+| Система | [GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes), [GlobalMemoryStatusEx](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex), [PDH](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcounterarrayw), DriveInfo | Ryzen 7 2700, RX 5600 XT и три фиксированных тома. Дельты CPU учитывают idle внутри kernel. Суммируются процессы одного движка GPU и показывается самый загруженный [движок](https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/). Первой паре отсчётов нужно время |
+| Температуры | Документированный устаревающий [ADL2_New_QueryPMLogData_Get](https://gpuopen-librariesandsdks.github.io/adl/group__OVERDRIVE8API.html) и [ADL_PMLOG_TEMPERATURE_EDGE](https://github.com/GPUOpen-LibrariesAndSDKs/display-library/blob/master/include/adl_defines.h) | Драйвер AMD 32.0.21045.35002, atiadlxx.dll из System32, 37–38 °C при проверке. Только чтение. В Win32_TemperatureProbe нет температуры CPU, поставщик LibreHardwareMonitor не обнаружен. Драйверы не устанавливались |
+| Звук | [Core Audio endpoints](https://learn.microsoft.com/en-us/windows/win32/coreaudio/endpoint-volume-controls), [аудиосеансы](https://learn.microsoft.com/en-us/windows/win32/coreaudio/audio-sessions), [NAudio.Wasapi 2.2.1](https://www.nuget.org/packages/NAudio.Wasapi/2.2.1) | При проверке Windows сообщила выход G325 LIGHTSPEED, доступный микрофон и девять сеансов. Контролируется выбранное Windows мультимедийное устройство. Перед записью повторно сверяются ID устройства и сеанса. Отдельная интеграция G435 остаётся на V0.4 |
+| Интернет | [IPInterfaceStatistics](https://learn.microsoft.com/en-us/dotnet/api/system.net.networkinformation.ipinterfacestatistics), [Network List Manager](https://learn.microsoft.com/en-us/windows/win32/api/netlistmgr/nf-netlistmgr-inetworklistmanager-getconnectivity), [Ping](https://learn.microsoft.com/en-us/dotnet/api/system.net.networkinformation.ping) | Дельта байтов на выбранном адаптере делится на время Stopwatch. Состояние интернета по Windows и ICMP относятся к маршрутизации ОС в целом. Проверены локальный IPv4, обе скорости и 127.0.0.1. По отдельному нажатию возможен HTTPS-запрос к [ipify](https://www.ipify.org/). Внешние проверки не выполнялись |
+| Питание | [Поддержка сна](https://learn.microsoft.com/en-us/windows/win32/api/powrprof/nf-powrprof-ispwrsuspendallowed), [SetSuspendState](https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.application.setsuspendstate), [shutdown.exe](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown) | Сон поддерживается. Таймер локальный, без принудительного закрытия приложений. При наступлении срока используется /s или /r вместе с /t 0. Все действия требуют подтверждения. Проверены отмена и однократное исполнение на тестовом адаптере |
+| Заметки | [System.Text.Json](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/how-to) и замена файла через временный | Проверены клавиатура, создание, правка, поиск, закрепление, восстановление из локального файла и черновика |
+| Буфер обмена | [AddClipboardFormatListener](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-addclipboardformatlistener), [форматы Windows](https://learn.microsoft.com/en-us/windows/desktop/dataxchg/clipboard-formats), [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) | По умолчанию слушателя нет. После согласия только новые CF_UNICODETEXT до 16 384 символов. Пропускаются неизвестные и исключённые владельцы, свои копии, ExcludeClipboardContentFromMonitorProcessing и запрет CanIncludeInClipboardHistory. Тестировали синтетические записи и приватный режим без сбора реального буфера |
+
+## Следующие этапы
+
+Предварительные направления по ТЗ. Перед реализацией требуется отдельная проверка каждого интерфейса и минимальное чтение без изменений.
+
+| Этап | Модуль | Сейчас | Проверить на этапе модуля |
+| --- | --- | --- | --- |
+| 0.3 | Яндекс Музыка | Демо | [Windows Media Sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager), плеер и браузер |
+| 0.3 | Погода | Демо | Условия [Open-Meteo](https://open-meteo.com/en/docs), Симферополь, Europe/Moscow, кеш и время обновления |
+| 0.3 | Яндекс | Запланирован | [Поиск в браузере](https://yandex.ru/search/) с кодированием запроса |
+| 0.3 | Календарь | Запланирован | Локальные события и ICS, позднее отдельный OAuth |
+| 0.3 | ChatGPT | Демо | Запуск клиента или сайта и локальный черновик. API только по отдельному согласию |
+| 0.4 | Happ VPN | Демо | [Официальный клиент](https://github.com/HappDev/happ_su), подтверждённый статус и доступные команды |
+| 0.4 | Telegram | Демо | Запуск клиента, затем [TDLib](https://core.telegram.org/tdlib/) с согласованной авторизацией |
+| 0.4 | Steam | Демособытие | [Steamworks](https://partner.steamgames.com/doc), URI и подтверждённые локальные данные |
+| 0.4 | Загрузки | Запланирован | Отдельные адаптеры. [Расширение браузера](https://developer.chrome.com/docs/extensions/reference/api/downloads) только по согласию |
+| 0.4 | Logitech G435 | Подпись в демо звука | [G HUB](https://support.logi.com/) или Windows. Процент только при доступном источнике |
+| 0.4 | HIBA NetFlow | Демо | Предыдущих исходников в проекте нет. Дождаться отдельного предоставления и проверить штатное чтение статистики MR90X V1 без изменения роутера |
+
+Аккаунты и сообщения сторонних приложений не подключены. Заметки и история текста не отправляются в сеть.
+
