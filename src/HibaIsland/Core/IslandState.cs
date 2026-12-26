@@ -15,7 +15,19 @@ public sealed class IslandState
     private Mode _baseMode;
     private bool _idleEnabled;
     internal bool Playing { get; private set; }
-    private Mode Rest => _idleEnabled && !Playing ? Mode.Idle : Mode.Compact;
+    private Mode Rest => _idleEnabled && !Busy ? Mode.Idle : Mode.Compact;
+
+    internal bool Tracking { get; private set; }
+    internal bool Busy => Playing || Tracking;
+    internal void SetTracking(bool active)
+    {
+        Tracking = active;
+        if (active && _baseMode == Mode.Idle)
+        {
+            _baseMode = Mode.Compact;
+            if (Current == null) Changed?.Invoke();
+        }
+    }
 
     internal void SetPlayback(bool playing)
     {
@@ -91,6 +103,8 @@ public sealed class IslandState
 
 public sealed class IslandEvents
 {
+    internal event Action<BackgroundWork>? Activity;
+    internal void PostActivity(BackgroundWork work) => Activity?.Invoke(work);
     public event Action<Notice>? Posted;
     public event Action? SettingsRequested;
     public void Post(Notice notice) => Posted?.Invoke(notice);

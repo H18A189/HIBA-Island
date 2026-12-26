@@ -39,6 +39,8 @@ public sealed class IslandViewModel : INotifyPropertyChanged
 
     public IslandState State { get; } = new();
     public IslandEvents Events { get; } = new();
+    internal WorkMonitor? Work { get; set; }
+    internal BackgroundWork? CompactWork => Work is { Options.CodexCompact: true } ? Work.Items.FirstOrDefault() : null;
     internal SystemModules? Systems { get; set; }
     public List<IslandPage> Pages { get; private set; } = [new([])];
     public int PageIndex { get; private set; }

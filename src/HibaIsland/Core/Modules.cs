@@ -34,7 +34,7 @@ public static class Catalog
     [
         new("music", "Яндекс Музыка", "", "", "Music", "Pink", TileSize.Large, 268, true),
         new("vpn", "Happ VPN", "Нидерланды", "Пример подключения к серверу в Нидерландах", "Shield", "Mint", Width: 230),
-        new("chat", "ChatGPT", "Быстрый запрос", "Поле запроса появится в V0.3", "Stars", "Ink", Width: 230),
+        new("chat", "ChatGPT", "Быстрый доступ", "ChatGPT и Codex", "Stars", "Ink", Width: 230, Live: true),
         new("weather", "Погода", "Симферополь", "Симферополь   •   +4°   •   Переменная облачность", "Weather", "Amber", Width: 230),
         new("telegram", "Telegram", "3 новых сообщения", "Пример счётчика для трёх новых сообщений", "Plane", "Sky", Width: 230),
         new("system", "Система", "", "", "Pulse", "Sky", TileSize.Large, 232, true),

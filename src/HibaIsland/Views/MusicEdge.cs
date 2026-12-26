@@ -12,6 +12,7 @@ internal sealed class MusicEdge : FrameworkElement
     private Color[] _target = [];
     private ImageBrush? _cover, _old;
     private double _phase, _mix, _level, _light;
+    internal double CoverOffset { get; set; }
     private bool _small, _playing;
     private string? _source;
     private Preferences _prefs = new();
@@ -149,7 +150,7 @@ internal sealed class MusicEdge : FrameworkElement
         {
             if (cover == null) return;
             dc.PushOpacity(_level * opacity);
-            dc.DrawRoundedRectangle(cover, null, new(x, (h-size)/2, size, size), size*.25, size*.25);
+            dc.DrawRoundedRectangle(cover, null, new(x + CoverOffset, (h-size)/2, size, size), size*.25, size*.25);
             dc.Pop();
         }
         DrawCover(_old, 1-_mix);

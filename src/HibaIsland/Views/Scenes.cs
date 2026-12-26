@@ -124,6 +124,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
         if (vm.State.Mode == Mode.Idle) return _notch;
         if (vm.State.Current is { } notice)
         {
+            if (notice.Panel == "chat") return ChatPanel();
             if (notice.Panel == "music" && vm.Systems != null)
                 return _music ??= new(new Viewbox
                 {
@@ -136,6 +137,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
         {
             bool timed = vm.Systems?.Power.Scheduled != null;
             if (timed != _timed) { _compact = null; _timed = timed; }
+            if (vm.CompactWork != null) return Compact();
             return _compact ??= Compact();
         }
         PreparePage();
@@ -157,9 +159,17 @@ internal sealed partial class Scenes(IslandViewModel vm)
 
     private Scene Compact()
     {
-        var open = Button(Face(260, 44), _timed ? "Раскрыть   •   Отменить таймер можно в трее или в блоке «Питание»" :
+        var work = vm.CompactWork;
+        bool label = work?.Caption.Length > 0 && vm.Work!.Options.CodexTitle;
+        double width = work == null ? 260 : vm.State.Playing ? label ? 410 : 286 : label ? 330 : 260;
+        var face = Face(width,44);
+        face.Background = Brushes.Transparent;
+        var capsule = new Border { Background = Brushes.Black, CornerRadius = new(22), Child = face };
+        var open = Button(capsule, _timed ? "Раскрыть   •   Отменить таймер можно в трее или в блоке «Питание»" :
             "Раскрыть   •   ПКМ  Настройки   •   Средняя кнопка  Демособытие", vm.State.Toggle, null);
-        return new(open, 260, 44, 22);
+        if (work == null) return new(open, width, 44, 22);
+        var badge = Badge(label,vm.State.Playing);
+        return new(new Grid { Children = { open, badge } },width,44,22);
     }
 
     private Scene Contextual(Notice notice)
@@ -213,6 +223,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
     {
         try
         {
+            if (tile.Id == "chat") return ChatTile(tile,w,tall);
             if (tile.Id == "music" && vm.Systems != null) return MusicView(w, tall, false);
             FrameworkElement text = tile.Live ? LiveCard(tile, w, tall) : (tile.Id, tall) switch
             {

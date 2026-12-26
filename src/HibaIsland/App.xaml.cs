@@ -33,6 +33,7 @@ public partial class App : Application
             _current = _store.Load();
             _systems = new(Diagnostics.DirectoryPath, new WindowsAudio(), new WindowsPower(), _vm.Events);
             _vm.Systems = _systems;
+            _vm.Work = new(CodexSessions.Local);
             _modules = new(_systems.All, Diagnostics.Report);
             _island = new(_vm, _current, _modules);
             MainWindow = _island;

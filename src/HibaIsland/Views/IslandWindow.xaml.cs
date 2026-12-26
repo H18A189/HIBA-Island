@@ -77,6 +77,8 @@ public partial class IslandWindow : Window
         {
             if (e.ChangedButton == MouseButton.Left && vm.State.Mode is Mode.Idle or Mode.Compact)
             {
+                if (Layer.Children.Count > 0 && Layer.Children[0] is Grid grid && grid.Children.Count == 2 &&
+                    grid.Children[1] is Button { IsMouseOver: true } && vm.CompactWork != null) return;
                 // A short click may arrive before the compact content has faded in.
                 e.Handled = true;
                 vm.State.Toggle();
@@ -101,6 +103,7 @@ public partial class IslandWindow : Window
         vm.State.Changed += OnStateChanged;
         vm.PageChanged += () => { Transition(_scenes.Create()); UpdateModules(); };
         vm.Events.Posted += vm.State.Notify;
+        ConnectWork();
         if (vm.Systems != null)
         {
             vm.Systems.Power.Changed += OnPowerChanged;
@@ -133,6 +136,7 @@ public partial class IslandWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            DisconnectWork();
             CancelHover();
             _edge.Stop();
             if (vm.Systems != null) vm.Systems.Music.Changed -= UpdateEdge;
@@ -208,6 +212,7 @@ public partial class IslandWindow : Window
         if (_vm.State.Playing != playing)
         {
             _vm.State.SetPlayback(playing);
+            if (_vm.State.Tracking) WorkChanged();
             if (_target != null) UpdateGrip(_target);
             ScheduleCollapse();
         }
@@ -334,6 +339,11 @@ public partial class IslandWindow : Window
         var active = _modules.Apply(prefs.Tiles);
         _vm.Arrange(active, Math.Min(1350, (work.Width - 20) / px));
         _scenes.Invalidate(prefs);
+        _configuringWork = true;
+        _vm.Work?.Configure(prefs, _vm.Enabled("chat"));
+        _vm.State.SetTracking(_vm.CompactWork != null);
+        _workLayout = WorkLayout();
+        _configuringWork = false;
         int width = (int)Math.Ceiling(Math.Max(820, _vm.Pages.Max(p => p.Width)) * px) + 4;
         // Keep the HWND fixed while the visible surface moves between edge and saved inset.
         var placement = _display;
@@ -394,7 +404,7 @@ public partial class IslandWindow : Window
     private bool CanCollapse => !_closed && IsVisible && !_settingsOpen && !_editing &&
         !HitZone.IsMouseOver && !HitZone.IsMouseCaptureWithin && _vm.State.Mode switch
         {
-            Mode.Compact => _prefs.IdleEnabled && !_vm.State.Playing,
+            Mode.Compact => _prefs.IdleEnabled && !_vm.State.Busy,
             Mode.Expanded => _prefs.AutoCollapse,
             _ => false
         };
@@ -409,6 +419,8 @@ public partial class IslandWindow : Window
 
     private void OnStateChanged()
     {
+        _workLayout = WorkLayout();
+        _toast.Visibility = Visibility.Collapsed;
         EndInput();
         _notice.Stop();
         CancelHover();
@@ -424,7 +436,10 @@ public partial class IslandWindow : Window
 
     private void Transition(Scene next)
     {
-        if (_vm.State.Current?.Panel == "music") _sizeHost?.Invoke(true);
+        if (_vm.State.Current?.Panel is "music" or "chat") _sizeHost?.Invoke(true);
+        _compactResize = _target?.Height == 44 && next.Height == 44 && Stage.Height == 44 &&
+            _vm.State.Mode == Mode.Compact && Layer.Opacity == 1;
+        _fromCover = _edge.CoverOffset;
         _target = next;
         if (!IsVisible || !SystemParameters.ClientAreaAnimation)
         {
@@ -448,8 +463,19 @@ public partial class IslandWindow : Window
         double phase = Math.Clamp((t - .12) / .86, 0, 1);
         double k = 1 - Math.Pow(1 - phase, 4) * (1 + 4 * phase);
         double Mix(double a, double b) => a + (b - a) * k;
+        _edge.CoverOffset = Mix(_fromCover, CoverOffset(target));
         ResizeGlass(Mix(_from.Width, target.Width), Mix(_from.Height, target.Height),
             Mix(_from.Radius, target.Radius), Mix(_from.Idle, target.Idle ? 1 : 0));
+        if (_compactResize)
+        {
+            // Keep the clock and hit surface at natural scale while the two edges move.
+            if (!_swapped && t >= .32) { Mount(target); _swapped = true; }
+            Layer.Width = Stage.Width;
+            _clip.Rect = new(0,0,Stage.Width,44);
+            if (Layer.Children[0] is Grid row && row.Children.Count == 2 && row.Children[1] is Button badge)
+                badge.Opacity = _swapped ? Math.Clamp((t - .52) / .46,0,1) : Math.Max(0,1 - t / .32);
+            return;
+        }
         if (t < .18)
         {
             Layer.Opacity = _from.Opacity * (1 - t / .18);
@@ -477,7 +503,7 @@ public partial class IslandWindow : Window
     private void UpdateGrip(Scene scene)
     {
         // Only the original notch footprint remains clickable when the active pill moves away.
-        EdgeGrip.Visibility = _prefs.IdleEnabled && !_vm.State.Playing && EdgeGrip.Height > 0 && _vm.State.Mode == Mode.Compact
+        EdgeGrip.Visibility = _prefs.IdleEnabled && !_vm.State.Busy && EdgeGrip.Height > 0 && _vm.State.Mode == Mode.Compact
             ? Visibility.Visible : Visibility.Collapsed;
         Stage.Cursor = scene.Idle ? Cursors.Hand : null;
     }
@@ -500,10 +526,15 @@ public partial class IslandWindow : Window
 
     private void ShowScene(Scene scene)
     {
-        if (!_closed) _sizeHost?.Invoke(_vm.State.Current?.Panel == "music");
+        if (!_closed) _sizeHost?.Invoke(_vm.State.Current?.Panel is "music" or "chat");
+        _edge.CoverOffset = CoverOffset(scene);
         ResizeGlass(scene.Width, scene.Height, scene.Radius, scene.Idle ? 1 : 0);
         UpdateGrip(scene);
         if (Layer.Children.Count == 0 || Layer.Children[0] != scene.Content) Mount(scene);
+        Layer.Width = scene.Width;
+        _clip.Rect = new(0,0,scene.Width,scene.Height);
+        if (scene.Height == 44 && scene.Content is Grid row && row.Children.Count == 2 && row.Children[1] is Button badge)
+            badge.Opacity = 1;
         Layer.Opacity = ContentScale.ScaleX = ContentScale.ScaleY = 1;
     }
 

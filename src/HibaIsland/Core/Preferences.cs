@@ -17,6 +17,13 @@ public sealed class Preferences
     public int AnimationMs { get; set; } = 350;
     public int IdleDelayMs { get; set; } = 1000;
     public int HoverDelayMs { get; set; } = 180;
+    public bool CodexEnabled { get; set; } = true;
+    public bool CodexCompact { get; set; } = true;
+    public bool CodexTitle { get; set; } = true;
+    public bool CodexPercent { get; set; } = true;
+    public bool CodexNotifications { get; set; } = true;
+    public int CodexDoneSeconds { get; set; } = 7;
+    public int CodexMotion { get; set; } = 70;
     public bool GlowEnabled { get; set; } = true;
     public int GlowBrightness { get; set; } = 55;
     public int GlowSpeed { get; set; } = 100;
@@ -43,6 +50,8 @@ public sealed class Preferences
         AnimationMs = Math.Clamp(AnimationMs, 100, 700);
         IdleDelayMs = Math.Clamp(IdleDelayMs, 200, 5000);
         HoverDelayMs = Math.Clamp(HoverDelayMs, 60, 700);
+        CodexMotion = Math.Clamp(CodexMotion, 0, 100);
+        CodexDoneSeconds = Math.Clamp(CodexDoneSeconds, 5, 10);
         GlowBrightness = Math.Clamp(GlowBrightness, 0, 100);
         GlowSpeed = Math.Clamp(GlowSpeed, 25, 200);
         if (!ValidColor(NotchColor)) NotchColor = "#000000";

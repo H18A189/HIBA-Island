@@ -51,6 +51,7 @@ internal static partial class Program
                     var mixer = new WindowsAudio().Read(true);
                     Console.WriteLine($"Yandex audio sessions={mixer.Apps.Count(x => MusicService.IsYandex(x.Name, null))}");
                 }
+                else if (args.Contains("--codex")) await CheckCodex(args);
                 else if (args.Contains("--karaoke")) await CheckKaraoke(args);
                 else if (args.Contains("--lyrics")) await CheckLyrics(args);
                 else if (args.Contains("--music")) await CheckMusic();
