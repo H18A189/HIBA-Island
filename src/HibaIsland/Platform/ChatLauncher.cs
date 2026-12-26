@@ -13,7 +13,19 @@ internal static class ChatLauncher
 
     internal static async Task<string> Open(ChatTarget target)
     {
-        if (target != ChatTarget.New)
+        const string family = "OpenAI.Codex_2p2nqsd0c76g0";
+        if (target == ChatTarget.New)
+        {
+            // The unified ChatGPT app retains the codex: protocol. Never send a prompt.
+            try
+            {
+                var options = new Windows.System.LauncherOptions { TargetApplicationPackageFamilyName = family };
+                if (await Windows.System.Launcher.LaunchUriAsync(new Uri("codex://threads/new"), options))
+                    return "Новый чат в приложении";
+            }
+            catch (Exception) { /* Fall back to the website if protocol activation fails. */ }
+        }
+        else
         {
             try
             {
@@ -32,7 +44,7 @@ internal static class ChatLauncher
                         }
                     }
                 }
-                const string appId = "OpenAI.Codex_2p2nqsd0c76g0!App";
+                const string appId = family + "!App";
                 var app = Windows.ApplicationModel.AppInfo.GetFromAppUserModelId(appId);
                 if (app != null)
                 {
