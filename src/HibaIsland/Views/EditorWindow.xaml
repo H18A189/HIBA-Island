@@ -188,6 +188,9 @@
          <Slider Minimum="25" Maximum="200" TickFrequency="5" Value="{Binding Draft.GlowSpeed}" AutomationProperties.Name="Скорость"/>
         </StackPanel>
        </UniformGrid>
+       <TextBlock Text="Погода" Style="{StaticResource Heading}" Margin="0,14,0,6"/>
+       <CheckBox Content="Уведомления о прогнозе" IsChecked="{Binding Draft.WeatherAlerts}"/>
+       <CheckBox Content="Анимация погоды" IsChecked="{Binding Draft.WeatherMotion}"/>
        <TextBlock Text="ChatGPT и Codex" Style="{StaticResource Heading}" Margin="0,14,0,6"/>
        <CheckBox Content="Отслеживать задачи Codex" IsChecked="{Binding Draft.CodexEnabled}"/>
        <UniformGrid Columns="2">
@@ -206,7 +209,7 @@
       <StackPanel>
        <Grid>
         <TextBlock Text="Блоки" Style="{StaticResource Heading}"/>
-        <TextBlock Text="V0.3.5" FontSize="11" FontWeight="Bold" Margin="0,6,0,0" HorizontalAlignment="Right" Foreground="{DynamicResource Mint}"/>
+        <TextBlock Text="V0.3.6" FontSize="11" FontWeight="Bold" Margin="0,6,0,0" HorizontalAlignment="Right" Foreground="{DynamicResource Mint}"/>
        </Grid>
        <TextBlock Text="Малые блоки идут парами сверху вниз. Большой блок занимает обе строки." TextWrapping="Wrap" FontSize="13"
                   Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>

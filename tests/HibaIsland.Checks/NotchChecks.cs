@@ -58,10 +58,7 @@ internal static partial class Program
             shadow.Opacity == 0 && glass.Opacity == 0 && notch.CornerRadius.TopLeft == 0 &&
             notch.CornerRadius.BottomLeft > 0, "Solid black, bottom corners only, center clock only");
         Save(island, "notch-idle");
-        vm.SetForecast(7, DateTime.Now.AddHours(1));
-        Check(Descendants<TextBlock>(stage).Any(t => t.Text == "7°"), "Only valid forecast shown");
-        vm.SetForecast(7, DateTime.Now.AddMinutes(-1));
-        Check(vm.Temperature == "", "Expired forecast hidden");
+        Check(vm.Temperature == "", "No placeholder forecast");
         Check(IslandWindow.InHoverZone(new(66, 0), stage.RenderSize, false, true) &&
             !IslandWindow.InHoverZone(new(66, 6), stage.RenderSize, false, true) &&
             !IslandWindow.InHoverZone(new(66, -100), stage.RenderSize, false, false) &&

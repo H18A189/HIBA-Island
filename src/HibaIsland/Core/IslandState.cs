@@ -103,6 +103,8 @@ public sealed class IslandState
 
 public sealed class IslandEvents
 {
+    internal event Action<string>? WeatherNotice;
+    internal void PostWeather(string message) => WeatherNotice?.Invoke(message);
     internal event Action<BackgroundWork>? Activity;
     internal void PostActivity(BackgroundWork work) => Activity?.Invoke(work);
     public event Action<Notice>? Posted;

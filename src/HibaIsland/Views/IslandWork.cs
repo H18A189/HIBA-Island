@@ -15,9 +15,15 @@ public partial class IslandWindow
 
     private void ConnectWork()
     {
-        if (_vm.Work is not { } monitor) return;
         HitZone.Children.Add(_toast);
         _toastTimer.Tick += (_,_) => { _toastTimer.Stop(); _toast.Visibility = Visibility.Collapsed; };
+        if (_vm.Weather is { } weather)
+        {
+            weather.Changed += _vm.RefreshTemperature;
+            weather.Alert += _vm.Events.PostWeather;
+            _vm.Events.WeatherNotice += WeatherToast;
+        }
+        if (_vm.Work is not { } monitor) return;
         monitor.Changed += WorkChanged;
         monitor.Alert += _vm.Events.PostActivity;
         _vm.Events.Activity += ShowActivity;
@@ -25,24 +31,40 @@ public partial class IslandWindow
 
     private void DisconnectWork()
     {
-        if (_vm.Work is not { } monitor) return;
         _toastTimer.Stop();
+        if (_vm.Weather is { } weather)
+        {
+            weather.Changed -= _vm.RefreshTemperature;
+            weather.Alert -= _vm.Events.PostWeather;
+            _vm.Events.WeatherNotice -= WeatherToast;
+            weather.Dispose();
+        }
+        if (_vm.Work is not { } monitor) return;
         monitor.Changed -= WorkChanged;
         monitor.Alert -= _vm.Events.PostActivity;
         _vm.Events.Activity -= ShowActivity;
         monitor.Dispose();
     }
 
-    private void ShowActivity(BackgroundWork work)
+    private void WeatherToast(string text)
+    {
+        if (!_toastTimer.IsEnabled && !Desktop.IsFullscreen(_display,_handle,Desktop.GetForegroundWindow()))
+            Toast(text,6);
+    }
+
+    private void ShowActivity(BackgroundWork work) => Toast(work.Source + "   ·   " + work.Status,2.6);
+
+    private void Toast(string text,double seconds)
     {
         if (!IsVisible || _vm.State.Mode is not (Mode.Compact or Mode.Idle)) return;
         _toast.Child = new TextBlock { Foreground = Brushes.White, FontSize = 12,
-            Text = work.Source + "   ·   " + work.Status };
+            Text = text };
         double gap = _activeInset + 52 * Scale.ScaleY + 6;
         _toast.VerticalAlignment = Stage.VerticalAlignment;
         _toast.Margin = _prefs.AtBottom ? new(0,0,0,gap) : new(0,gap,0,0);
         _toast.Visibility = Visibility.Visible;
         _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromSeconds(seconds);
         _toastTimer.Start();
     }
 

@@ -51,6 +51,7 @@ internal static partial class Program
                     var mixer = new WindowsAudio().Read(true);
                     Console.WriteLine($"Yandex audio sessions={mixer.Apps.Count(x => MusicService.IsYandex(x.Name, null))}");
                 }
+                else if (args.Contains("--weather")) await CheckWeather(args.Contains("--live"));
                 else if (args.Contains("--switch-codex")) Console.WriteLine(await ChatLauncher.Open(ChatTarget.Codex));
                 else if (args.Contains("--new-chat"))
                 {

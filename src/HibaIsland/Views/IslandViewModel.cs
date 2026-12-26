@@ -8,15 +8,11 @@ public sealed class IslandViewModel : INotifyPropertyChanged
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
     private DateTime _now = DateTime.Now;
     public string Time => _now.ToString("HH:mm");
-    private (int Degrees, DateTime Until)? _forecast;
-    public string Temperature => Enabled("weather") && Systems?.Music.Current?.Playing != true &&
-        _forecast is { } f && f.Until > _now ? $"{f.Degrees}°" : "";
-
-    internal void SetForecast(int degrees, DateTime validUntil)
-    {
-        _forecast = (degrees, validUntil);
-        RefreshTemperature();
-    }
+    internal WeatherService? Weather { get; set; }
+    internal Action<City>? SelectCity { get; set; }
+    internal bool WeatherMotion { get; set; }
+    public string Temperature => Enabled("weather") && !State.Playing &&
+        Weather?.Data?.Compact(DateTimeOffset.UtcNow) is double value ? Forecast.Degrees(value) : "";
 
     internal void RefreshTemperature() => PropertyChanged?.Invoke(this, new(nameof(Temperature)));
     public string Date

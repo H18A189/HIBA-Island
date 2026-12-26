@@ -119,7 +119,7 @@ public partial class IslandWindow : Window
         DpiChanged += (_, _) => SchedulePlacement();
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) { FinishMotion(); EndInput(); CancelHover(); }
+            if (!IsVisible) { _toast.Visibility = Visibility.Collapsed; FinishMotion(); EndInput(); CancelHover(); }
             ScheduleCollapse();
             UpdateModules();
         };
@@ -338,6 +338,8 @@ public partial class IslandWindow : Window
         double px = scale * dpi;
         var active = _modules.Apply(prefs.Tiles);
         _vm.Arrange(active, Math.Min(1350, (work.Width - 20) / px));
+        _vm.WeatherMotion = prefs.WeatherMotion && SystemParameters.ClientAreaAnimation;
+        _vm.Weather?.Configure(prefs, _vm.Enabled("weather"));
         _scenes.Invalidate(prefs);
         _configuringWork = true;
         _vm.Work?.Configure(prefs, _vm.Enabled("chat"));
@@ -357,6 +359,8 @@ public partial class IslandWindow : Window
         _activeInset = prefs.IdleEnabled ? prefs.Offset + extra / dpi : 0;
         _scenes.MusicScale = Math.Clamp(Math.Min((work.Width - 32) / (px * Scenes.MusicWidth),
             (work.Height - (prefs.Offset + 12) * dpi) / (px * (Scenes.MusicHeight + 12))), .01, 1);
+        _scenes.WeatherScale = Math.Clamp(Math.Min((work.Width-32)/(px*720),
+            (work.Height-(prefs.Offset+12)*dpi)/(px*642)),.01,1);
         EdgeGrip.Width = prefs.NotchWidth * scale;
         EdgeGrip.Height = Math.Min(prefs.NotchHeight * scale, _activeInset + (prefs.AtBottom ? 5 : 0));
         FinishMotion();
@@ -365,8 +369,9 @@ public partial class IslandWindow : Window
         {
             if (large == music) return;
             large = music;
-            double height = music ? Math.Max(252, Scenes.MusicHeight * _scenes.MusicScale + 12) : 252;
-            int w = music ? Math.Max(width, (int)Math.Ceiling(Scenes.MusicWidth * _scenes.MusicScale * px) + 32) : width;
+            bool weather = _vm.State.Current?.Panel == "weather";
+            double height = weather ? 642 * _scenes.WeatherScale : music ? Math.Max(252, Scenes.MusicHeight * _scenes.MusicScale + 12) : 252;
+            int w = weather ? Math.Max(width,(int)Math.Ceiling(720 * _scenes.WeatherScale * px)+32) : music ? Math.Max(width, (int)Math.Ceiling(Scenes.MusicWidth * _scenes.MusicScale * px) + 32) : width;
             Desktop.Place(_handle, placement, w, (int)Math.Ceiling(height * px + (6 + _activeInset) * dpi),
                 prefs.IdleEnabled ? 0 : (int)Math.Round(prefs.Offset * dpi), prefs.AtBottom);
         };
@@ -436,7 +441,7 @@ public partial class IslandWindow : Window
 
     private void Transition(Scene next)
     {
-        if (_vm.State.Current?.Panel is "music" or "chat") _sizeHost?.Invoke(true);
+        if (_vm.State.Current?.Panel is "music" or "chat" or "weather") _sizeHost?.Invoke(true);
         _compactResize = _target?.Height == 44 && next.Height == 44 && Stage.Height == 44 &&
             _vm.State.Mode == Mode.Compact && Layer.Opacity == 1;
         _fromCover = _edge.CoverOffset;
@@ -526,7 +531,7 @@ public partial class IslandWindow : Window
 
     private void ShowScene(Scene scene)
     {
-        if (!_closed) _sizeHost?.Invoke(_vm.State.Current?.Panel is "music" or "chat");
+        if (!_closed) _sizeHost?.Invoke(_vm.State.Current?.Panel is "music" or "chat" or "weather");
         _edge.CoverOffset = CoverOffset(scene);
         ResizeGlass(scene.Width, scene.Height, scene.Radius, scene.Idle ? 1 : 0);
         UpdateGrip(scene);

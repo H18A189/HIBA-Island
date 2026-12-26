@@ -44,7 +44,9 @@ internal static partial class Program
         vm.Events.Activity += work => alerts.Add(work.Phase);
         using var services = new SystemModules(root, new PlayerMixer(), new PowerFake(), vm.Events);
         vm.Systems = services;
-        foreach (var t in prefs.Tiles) t.Enabled = t.Id == "chat" || live && t.Id == "music";
+        bool weather = live && args.Contains("--weather-combo");
+        if (weather) vm.Weather = new(root);
+        foreach (var t in prefs.Tiles) t.Enabled = t.Id == "chat" || live && t.Id == "music" || weather && t.Id == "weather";
         using var manager = new ModuleManager(services.All,Errors.Add);
         var island = new IslandWindow(vm,prefs,manager);
         island.Start();
@@ -90,10 +92,12 @@ internal static partial class Program
             Check(Math.Abs(clock.PointToScreen(new(clock.ActualWidth/2,0)).X - screen.Work.Left - screen.Work.Width/2d) < 2,
                 "Clock centered on " + screen.Name);
         }
+        if (weather) await Wait(()=>vm.Weather?.Data != null,"Live forecast in Codex mode");
         Save(island,live ? "codex-live" : "codex-plan-fixture");
         if (live && services.Music.Current?.Playing == true)
         {
             Check(stage.ActualWidth == 410 || stage.ActualWidth == 286,"Real simultaneous playback");
+            if (weather) Check(vm.Temperature=="","Music hides weather");
             Save(island,"codex-combined");
             prefs.CodexCompact = false;
             island.Apply(prefs);
@@ -105,6 +109,11 @@ internal static partial class Program
             island.Apply(prefs);
             await Task.Delay(650);
             Save(island,"codex-only");
+        }
+        if (weather)
+        {
+            Check(vm.Temperature.Length>0 && vm.CompactWork != null,"Codex and next-hour weather");
+            Save(island,"weather-codex");
         }
         Click(stage,Scenes.BadgeLabel);
         await Task.Delay(520);

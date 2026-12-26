@@ -17,6 +17,9 @@ public sealed class Preferences
     public int AnimationMs { get; set; } = 350;
     public int IdleDelayMs { get; set; } = 1000;
     public int HoverDelayMs { get; set; } = 180;
+    public City WeatherCity { get; set; } = City.Default;
+    public bool WeatherAlerts { get; set; } = true;
+    public bool WeatherMotion { get; set; } = true;
     public bool CodexEnabled { get; set; } = true;
     public bool CodexCompact { get; set; } = true;
     public bool CodexTitle { get; set; } = true;
@@ -55,6 +58,7 @@ public sealed class Preferences
         GlowBrightness = Math.Clamp(GlowBrightness, 0, 100);
         GlowSpeed = Math.Clamp(GlowSpeed, 25, 200);
         if (!ValidColor(NotchColor)) NotchColor = "#000000";
+        if (WeatherCity?.Valid() != true) WeatherCity = City.Default;
         Monitor ??= "";
         var valid = Catalog.Defaults().ToDictionary(t => t.Id);
         var ordered = new List<TileChoice>();

@@ -34,6 +34,15 @@ public partial class App : Application
             _systems = new(Diagnostics.DirectoryPath, new WindowsAudio(), new WindowsPower(), _vm.Events);
             _vm.Systems = _systems;
             _vm.Work = new(CodexSessions.Local);
+            _vm.Weather = new(Diagnostics.DirectoryPath);
+            _vm.SelectCity = city =>
+            {
+                var prefs = _current.Copy();
+                prefs.WeatherCity = city;
+                _store.Save(prefs);
+                _current.WeatherCity = city;
+                _vm.Weather.Configure(_current,_vm.Enabled("weather"));
+            };
             _modules = new(_systems.All, Diagnostics.Report);
             _island = new(_vm, _current, _modules);
             MainWindow = _island;

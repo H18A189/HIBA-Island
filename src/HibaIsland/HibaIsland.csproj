@@ -11,13 +11,15 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>HibaIsland</AssemblyName>
     <RootNamespace>HibaIsland</RootNamespace>
-    <Version>0.3.5</Version>
+    <Version>0.3.6</Version>
     <Product>HIBA Island</Product>
-    <Description>HIBA Island • Music</Description>
+    <Description>HIBA Island • Weather &amp; Sky Cycle</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="CosineKitty.AstronomyEngine" Version="2.1.19" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <None Include="../../docs/AstronomyEngine-LICENSE.txt" Link="AstronomyEngine-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="HibaIsland.Checks" />
   </ItemGroup>
 </Project>

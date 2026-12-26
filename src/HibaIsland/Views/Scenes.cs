@@ -124,6 +124,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
         if (vm.State.Mode == Mode.Idle) return _notch;
         if (vm.State.Current is { } notice)
         {
+            if (notice.Panel == "weather" && vm.Weather != null) return WeatherPanel(vm.Weather);
             if (notice.Panel == "chat") return ChatPanel();
             if (notice.Panel == "music" && vm.Systems != null)
                 return _music ??= new(new Viewbox
@@ -150,6 +151,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
         var ink = idle is Color c && .299*c.R + .587*c.G + .114*c.B > 155 ? Brushes.Black : Brushes.White;
         clock.Foreground = ink;
         var forecast = ClockText(nameof(IslandViewModel.Temperature), Math.Min(clock.FontSize, width * .085), false);
+        if (idle != null) forecast.Visibility = Visibility.Collapsed;
         forecast.Foreground = ink;
         forecast.HorizontalAlignment = HorizontalAlignment.Right;
         forecast.Margin = new(0, 0, Math.Min(width * .07, height * .45), 0);
@@ -223,6 +225,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
     {
         try
         {
+            if (tile.Id == "weather" && vm.Weather != null) return WeatherTile(tile,w,tall,vm.Weather);
             if (tile.Id == "chat") return ChatTile(tile,w,tall);
             if (tile.Id == "music" && vm.Systems != null) return MusicView(w, tall, false);
             FrameworkElement text = tile.Live ? LiveCard(tile, w, tall) : (tile.Id, tall) switch
@@ -259,7 +262,7 @@ internal sealed partial class Scenes(IslandViewModel vm)
 
     private static FrameworkElement Generic(Tile tile, bool tall, int w)
     {
-        string heading = tile.Id == "weather" ? "+4°" : tile.Title;
+        string heading = tile.Title;
         var icon = Box(Icon(tile.Icon, tile.Accent), 42, 42, "Inset");
         FrameworkElement indicator = tile.Id switch
         {
