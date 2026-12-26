@@ -22,7 +22,7 @@ internal record Track(string Id, string Title, string Artist, bool Playing, bool
         return Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue);
     }
     internal long SeekTicks(double ratio) => Math.Clamp(
-        Start.Ticks + (long)((End - Start).Ticks * Math.Clamp(ratio, 0, 1)),
+        Start.Ticks + (long)Math.Round((End - Start).Ticks * Math.Clamp(ratio, 0, 1)),
         Math.Max(Start.Ticks, Min.Ticks), Math.Min(End.Ticks, Max.Ticks));
 }
 
@@ -372,6 +372,13 @@ internal sealed class MusicService
         _manual = player?.Session;
         _generation++;
         Read();
+    }
+
+    internal void SeekLyric(long milliseconds)
+    {
+        if (Current is not { Seek: true, Duration: > 0 } track || milliseconds < 0 ||
+            milliseconds >= track.Duration * 1000) return;
+        Command("Seek", milliseconds / (track.Duration * 1000));
     }
 
     public async void Command(string action, double ratio = 0)

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using HibaIsland.Core;
@@ -12,6 +13,10 @@ using HibaIsland.Views;
 
 internal static partial class Program
 {
+    private static void ClickLyric(TextBlock label) =>
+        label.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+
     private static async Task CheckKaraoke(string[] args)
     {
         var view = new KaraokeView();
@@ -69,6 +74,23 @@ internal static partial class Program
         Check(labels.SequenceEqual(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null)), "5000 ticks reuse all labels");
         view.Sync(0);
         Check(Math.Abs(view.Offset - initial) < .1, "Backward seek");
+        long requested = -1;
+        view.SeekRequested += milliseconds => requested = milliseconds;
+        ClickLyric(labels[2]);
+        Check(requested == -1, "Unsupported session ignores lyric clicks");
+        view.CanSeek = true;
+        view.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -240)
+            { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        await Task.Delay(420);
+        var scrolled = view.Offset;
+        view.Sync(1.1);
+        await Task.Delay(420);
+        Check(scrolled != initial && view.Offset == scrolled, "Reading position survives a line change");
+        ClickLyric(labels[2]);
+        Check(requested == 4000, "Wrapped line after blank timestamps seeks to exact time");
+        view.Sync(4);
+        await Task.Delay(420);
+        Check(view.Active == 2 && Math.Abs(view.Offset - scrolled) > 1, "Following resumes on seek confirmation");
         view.Document([new(0, "One two three"), new(3000, "")], "");
         view.Sync(.1);
         Check(view.ActiveWord == 0, "Estimated first word");
@@ -201,8 +223,13 @@ internal static partial class Program
             view.Sync(prior);
             try
             {
-                double target = track.Duration * (prior > track.Duration / 2 ? .25 : .75);
-                music.Command("Seek", target / track.Duration);
+                var rows = document.Where(line => !string.IsNullOrWhiteSpace(line.Text)).ToArray();
+                double wanted = track.Duration * (prior > track.Duration / 2 ? .25 : .75);
+                int index = Enumerable.Range(0, rows.Length).MinBy(i => Math.Abs(rows[i].Time / 1000d - wanted));
+                double target = rows[index].Time / 1000d;
+                view.CanSeek = true;
+                view.SeekRequested += music.SeekLyric;
+                ClickLyric(Descendants<TextBlock>(view).Where(t => t.Text.Length > 0 && t.Effect == null).ElementAt(index));
                 await Task.Delay(1550);
                 var paused = music.Current!;
                 double current = paused.Seconds(DateTimeOffset.UtcNow);

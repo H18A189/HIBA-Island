@@ -36,6 +36,14 @@ internal sealed class KaraokeView : Grid
     private int _index = -1;
     private bool _gap;
     private double _destination;
+    private readonly DispatcherTimer _resume = new() { Interval = TimeSpan.FromSeconds(6) };
+    private int _pending = -1;
+    internal event Action<long>? SeekRequested;
+    internal bool CanSeek
+    {
+        get => _strip.Cursor == Cursors.Hand;
+        set => _strip.Cursor = value ? Cursors.Hand : null;
+    }
     internal int Active => _index;
     internal double Offset => _offset.Y;
     internal int Count => _labels.Count;
@@ -69,6 +77,8 @@ internal sealed class KaraokeView : Grid
         _manual.Visibility = Visibility.Collapsed;
         Children.Add(_manual);
         PreviewMouseWheel += Wheel;
+        _resume.Tick += (_, _) => Follow();
+        Unloaded += (_, _) => Follow();
     }
 
     private static TextBlock Line(string value, double size) => new()
@@ -81,6 +91,8 @@ internal sealed class KaraokeView : Grid
     internal void Document(Lyric[] lines, string plain)
     {
         if (ReferenceEquals(lines, _lines) && _text == plain) return;
+        _resume.Stop();
+        _pending = -1;
         _lines = lines;
         _text = plain;
         _strip.Children.Clear();
@@ -103,6 +115,16 @@ internal sealed class KaraokeView : Grid
             if (!string.IsNullOrWhiteSpace(line.Text))
             {
                 var label = Line(line.Text, 29);
+                int index = _map.Count;
+                label.Background = Brushes.Transparent;
+                label.MouseLeftButtonDown += (_, e) =>
+                {
+                    if (!CanSeek || SeekRequested == null || !ReferenceEquals(lines, _lines)) return;
+                    e.Handled = true;
+                    // Keep the selected verse in view until the player reports its new position.
+                    Hold(index, 1.5);
+                    SeekRequested(line.Time);
+                };
                 label.RenderTransform = new ScaleTransform(.88, .88);
                 label.Opacity = .27;
                 label.Measure(new(ViewWidth, double.PositiveInfinity));
@@ -125,6 +147,7 @@ internal sealed class KaraokeView : Grid
         int raw = Lyrics.Index(_lines, seconds.Value);
         bool gap = raw < 0 || string.IsNullOrWhiteSpace(_lines[raw].Text);
         int target = raw < 0 ? 0 : Math.Max(0, _map[raw]);
+        if (_pending >= 0 && _pending == raw) Follow(target);
         if (_raw != raw)
         {
             _raw = raw;
@@ -184,13 +207,33 @@ internal sealed class KaraokeView : Grid
         for (int i = Math.Max(0, previous - 2); i <= Math.Min(previous + 2, Count - 1); i++)
             if (Math.Abs(i - target) > 2) Paint(i);
         for (int i = Math.Max(0, target - 2); i <= Math.Min(target + 2, Count - 1); i++) Paint(i);
-        Move(ViewHeight / 2 - _centers[target], animate);
+        if (!_resume.IsEnabled) Move(ViewHeight / 2 - _centers[target], animate);
+    }
+
+    private void Hold(int pending, double seconds)
+    {
+        _pending = pending;
+        _resume.Stop();
+        _resume.Interval = TimeSpan.FromSeconds(seconds);
+        _resume.Start();
+    }
+
+    internal void Follow(int? target = null)
+    {
+        if (!_resume.IsEnabled) return;
+        _resume.Stop();
+        _pending = -1;
+        int index = target ?? _index;
+        if (index < 0) return;
+        double y = ViewHeight / 2 - _centers[index];
+        Move(y, Math.Abs(y - _offset.Y) < ViewHeight * .8);
     }
 
     private void Wheel(object sender, MouseWheelEventArgs e)
     {
         if (Plain || Count == 0) return;
         e.Handled = true;
+        Hold(-1, 6);
         // Allows reading during missing timing, pauses and exceptionally long verses.
         double bottom = _centers[^1] + _labels[^1].DesiredSize.Height / 2;
         Move(Math.Clamp(_destination + e.Delta * .6, ViewHeight / 2 - bottom, ViewHeight / 2), true);

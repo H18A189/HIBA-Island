@@ -51,11 +51,14 @@ internal sealed partial class Scenes
         var transform = new ScaleTransform(0, 1);
         fill.RenderTransform = transform;
         progress.Child = fill;
+        var karaoke = expanded ? new KaraokeView() : null;
+        if (karaoke != null) karaoke.SeekRequested += music.SeekLyric;
         var seek = new Border { Width = inner, Height = 14, Child = progress, Background = Brushes.Transparent };
         seek.MouseLeftButtonDown += (_, e) =>
         {
             if (music.Current?.Seek != true) return;
             e.Handled = true;
+            karaoke?.Follow();
             music.Command("Seek", e.GetPosition(seek).X / seek.ActualWidth);
         };
         var time = Text("", 11, "Muted");
@@ -140,7 +143,6 @@ internal sealed partial class Scenes
         };
         var body = tall ? Col(expanded ? 9 : 3, top, seek, transport, volumeRow) : Col(0, top);
         var hint = Label("", 492, 13, "Mint", true);
-        var karaoke = expanded ? new KaraokeView() : null;
         var message = Text("", 21, "Ink", true);
         var retry = ActionButton("Повторить", music.RetryLyrics, 110);
         var status = Center(Col(14, Center(message), Center(retry)));
@@ -208,6 +210,7 @@ internal sealed partial class Scenes
                 backdrop.GradientStops[0].Color = Shade(palette.FirstOrDefault(fallback), .32);
                 backdrop.GradientStops[1].Color = Shade(palette.Skip(1).FirstOrDefault(fallback), .11);
                 karaoke!.Document(music.Lines, music.PlainText);
+                karaoke.CanSeek = track?.Seek == true && music.Lines.Length > 0;
                 bool hasText = karaoke.Count > 0 || karaoke.Plain;
                 status.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
                 retry.Visibility = music.LyricError ? Visibility.Visible : Visibility.Collapsed;
