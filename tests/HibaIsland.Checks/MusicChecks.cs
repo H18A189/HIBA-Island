@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using HibaIsland.Core;
 using HibaIsland.Platform;
 using HibaIsland.Views;
@@ -93,6 +94,20 @@ internal static partial class Program
         finally { music.Stop(); }
     }
 
+    private sealed class PlayerMixer : IAudio
+    {
+        public int Level = 65;
+        public int Writes;
+        public AudioSample Read(bool mixer) => new(new("device", "Output", 83, false), null,
+            [new("player", "Яндекс Музыка", Level, false), new("other", "Other", 33, false)]);
+        public void Change(string deviceId, bool input, string? sessionId, int? level, bool? mute)
+        {
+            if (input || deviceId != "device" || sessionId != "player" || mute != null) throw new InvalidOperationException();
+            Writes++;
+            Level = level!.Value;
+        }
+    }
+
     private static async Task CheckMusic()
     {
         var state = new IslandState();
@@ -166,7 +181,10 @@ internal static partial class Program
 
         var vm = new IslandViewModel();
         var prefs = new Preferences { IdleEnabled = false, AtBottom = true, AutoCollapse = false, HideInFullscreen = false };
-        using var services = new SystemModules(Path.Combine(Output, "music"), new Mixer(), new PowerFake(), vm.Events);
+        var mixer = new PlayerMixer();
+        using var services = new SystemModules(Path.Combine(Output, "music"), mixer, new PowerFake(), vm.Events);
+        Check(services.PlayerAudio("unknown.exe") == null && services.PlayerAudio("ru.yandex.desktop.music")?.Session.Id == "player",
+            "Music channel selects the player, never master audio");
         vm.Systems = services;
         using var manager = new ModuleManager(services.All, Errors.Add);
         var island = new IslandWindow(vm, prefs, manager);
@@ -199,6 +217,21 @@ internal static partial class Program
             Click(stage, "Яндекс Музыка");
             await Task.Delay(650);
             Check(vm.State.Current?.Panel == "music", "Player detail");
+            var buttons = Descendants<Button>(stage).ToArray();
+            var main = buttons.Single(b => b.IsVisible && AutomationProperties.GetName(b) is "Пауза" or "Воспроизвести");
+            var level = Descendants<Slider>(stage).Single(s => AutomationProperties.GetName(s) == "Громкость плеера");
+            Check(main.ActualWidth >= 50 && Math.Abs(main.PointToScreen(new(main.ActualWidth/2, 0)).X -
+                level.PointToScreen(new(level.ActualWidth/2, 0)).X) < 2 &&
+                level.PointToScreen(new()).Y > main.PointToScreen(new(0, main.ActualHeight)).Y, "Large centered controls above volume");
+            Check(buttons.Any(b => AutomationProperties.GetName(b) == "Вперемешку") &&
+                !buttons.Any(b => AutomationProperties.GetName(b) == "Выбрать плеер"), "Shuffle replaces settings in player");
+            if (music.Selected != null && MusicService.IsYandex(music.Selected.Id, null))
+            {
+                Check(level.IsEnabled && level.Value == 65 && mixer.Writes == 0, "Opening player leaves volume unchanged");
+                level.Value = 42;
+                await Task.Delay(150);
+                Check(mixer.Writes == 1 && mixer.Level == 42, "Volume slider writes only to fake player session");
+            }
             for (int i = 0; i < 120 && music.LoadingLyrics; i++) await Task.Delay(100);
             if (music.LyricSource.StartsWith("LRCLIB #"))
             {

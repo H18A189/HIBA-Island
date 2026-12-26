@@ -198,6 +198,8 @@
        </Grid>
        <TextBlock Text="Малые блоки идут парами сверху вниз. Большой блок занимает обе строки." TextWrapping="Wrap" FontSize="13"
                   Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+       <Button x:Name="PlayerChoice" Visibility="Collapsed" Click="ChoosePlayer" Margin="0,0,0,8"
+               AutomationProperties.Name="Выбрать плеер" ToolTip="Источник музыки для текущего сеанса"/>
        <ItemsControl ItemsSource="{Binding Items}">
         <ItemsControl.ItemTemplate>
          <DataTemplate>

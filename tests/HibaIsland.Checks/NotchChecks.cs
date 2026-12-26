@@ -99,8 +99,10 @@ internal static partial class Program
         await Task.Delay(1140);
         Check(vm.State.Mode == Mode.Expanded, "Editor holds panel");
         var editor = new EditorWindow(prefs, false, (p, _) => store.Save(p)) { ShowActivated = false };
+        editor.BindPlayer(services.Music);
         editor.Show();
         await Task.Delay(250);
+        Check(((Button)editor.FindName("PlayerChoice")).IsVisible, "Player selection in editor");
         Save(editor, "notch-editor");
         void Adjust(string name, double value) => Descendants<Slider>(editor)
             .Single(s => AutomationProperties.GetName(s) == name).SetCurrentValue(Slider.ValueProperty, value);

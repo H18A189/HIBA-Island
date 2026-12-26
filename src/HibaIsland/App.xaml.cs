@@ -83,6 +83,7 @@ public partial class App : Application
             if (_vm.State.Current != null) _vm.State.Reset();
             _island!.Apply(prefs);
         });
+        _editor.BindPlayer(_systems!.Music);
         _island!.SetSettingsOpen(true);
         _editor.Closed += (_, _) =>
         {

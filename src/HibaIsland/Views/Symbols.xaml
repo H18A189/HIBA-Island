@@ -14,6 +14,8 @@
  <Geometry x:Key="Left">M15 6L9 12L15 18</Geometry>
  <Geometry x:Key="Arrow">M6 18L18 6 M7 6H18V17</Geometry>
  <Geometry x:Key="Next">M4 5L16 12L4 19Z M20 5V19</Geometry>
+ <Geometry x:Key="Shuffle">M3 6H5C11 6 13 18 18 18H21 M18 15L21 18L18 21 M3 18H5C7 18 8 16 10 14 M14 10C15 8 16 6 18 6H21 M18 3L21 6L18 9</Geometry>
+ <Geometry x:Key="Speaker">M3 9H7L12 5V19L7 15H3Z M16 9Q19 12 16 15 M19 6Q25 12 19 18</Geometry>
  <Geometry x:Key="Previous">M20 5L8 12L20 19Z M4 5V19</Geometry>
  <Geometry x:Key="Pause">M8.5 5V19 M15.5 5V19</Geometry>
  <Geometry x:Key="Play">M6 4L19 12L6 20Z</Geometry>

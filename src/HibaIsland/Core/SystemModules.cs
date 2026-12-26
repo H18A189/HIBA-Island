@@ -240,6 +240,35 @@ internal sealed class SystemModules : IDisposable
         Updated?.Invoke("sound");
     }
 
+    internal sealed record PlayerChannel(string Source, string Device, MixerLine Session);
+
+    internal PlayerChannel? PlayerAudio(string? source)
+    {
+        if (string.IsNullOrEmpty(source)) return null;
+        try
+        {
+            var sample = _audio.Read(true);
+            var matching = sample.Apps.Where(line => line.Id.Length > 0 &&
+                (source.Equals(line.Name + ".exe", StringComparison.OrdinalIgnoreCase) ||
+                MusicService.IsYandex(source, null) && MusicService.IsYandex(line.Name, null))).ToList();
+            if (matching.Count > 1) matching.RemoveAll(line => !line.Active);
+            return sample.Output != null && matching.Count == 1
+                ? new(source, sample.Output.Id, matching[0]) : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    internal bool SetPlayerVolume(PlayerChannel channel, int percent)
+    {
+        if (channel.Session.Id.Length == 0) return false;
+        try
+        {
+            _audio.Change(channel.Device, false, channel.Session.Id, Math.Clamp(percent, 0, 100), null);
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     public void Adjust(Endpoint device, bool mic, string? session, int? level, bool? mute)
     {
         if (!_live["sound"].Running || _panel != "sound") return;

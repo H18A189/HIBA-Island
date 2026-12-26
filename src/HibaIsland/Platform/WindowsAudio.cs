@@ -4,7 +4,7 @@ using NAudio.CoreAudioApi;
 namespace HibaIsland.Platform;
 
 internal record Endpoint(string Id, string Name, int Level, bool Muted);
-internal record MixerLine(string Id, string Name, int Level, bool Muted);
+internal record MixerLine(string Id, string Name, int Level, bool Muted, bool Active = true);
 internal record AudioSample(Endpoint? Output, Endpoint? Input, List<MixerLine> Apps);
 
 internal interface IAudio
@@ -61,7 +61,8 @@ internal sealed class WindowsAudio : IAudio
                             name = process.ProcessName;
                         }
                         apps.Add(new(session.GetSessionInstanceIdentifier, name,
-                            Level(session.SimpleAudioVolume.Volume), session.SimpleAudioVolume.Mute));
+                            Level(session.SimpleAudioVolume.Volume), session.SimpleAudioVolume.Mute,
+                            session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive));
                     }
                     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
                         System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException) { }

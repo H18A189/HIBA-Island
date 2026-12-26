@@ -68,6 +68,40 @@ public partial class EditorWindow : Window
 {
     private EditorViewModel Model => (EditorViewModel)DataContext;
     private readonly Action<Preferences, bool?> _commit;
+    private MusicService? _music;
+    private Player? _choice;
+    private bool _chosen;
+
+    internal void BindPlayer(MusicService music)
+    {
+        _music = music;
+        PlayerChoice.Visibility = Visibility.Visible;
+        SetChoice(music.Auto ? null : music.Selected);
+        _chosen = false;
+    }
+
+    private void SetChoice(Player? player)
+    {
+        _choice = player;
+        _chosen = true;
+        PlayerChoice.Content = "Плеер   ·   " + (player?.Name ?? "Авто · Яндекс Музыка") + "   ▾";
+    }
+
+    private void ChoosePlayer(object sender, RoutedEventArgs e)
+    {
+        if (_music == null) return;
+        var menu = new ContextMenu { PlacementTarget = PlayerChoice };
+        void Option(string caption, Player? player)
+        {
+            var item = new MenuItem { Header = caption, IsChecked = Equals(_choice?.Session, player?.Session) };
+            item.Click += (_, _) => SetChoice(player);
+            menu.Items.Add(item);
+        }
+        Option("Авто · Яндекс Музыка", null);
+        foreach (var player in _music.Players)
+            Option(player.Name + (player.Playing ? " · играет" : "") + "  " + player.Id, player);
+        menu.IsOpen = true;
+    }
     public EditorWindow(Preferences prefs, bool? startup, Action<Preferences, bool?> commit)
     {
         InitializeComponent();
@@ -84,8 +118,11 @@ public partial class EditorWindow : Window
     private void ChangeEdge(object sender, RoutedEventArgs e) => Model.CyclePlacement();
     private void ChangeTheme(object sender, RoutedEventArgs e) => Model.CycleTheme();
     private void NextMonitor(object sender, RoutedEventArgs e) => Model.CycleMonitor();
-    private void Reset(object sender, RoutedEventArgs e) =>
+    private void Reset(object sender, RoutedEventArgs e)
+    {
+        SetChoice(null);
         DataContext = new EditorViewModel(new(), Model.CanSetStartup ? Model.Startup : null);
+    }
     private void Cancel(object sender, RoutedEventArgs e) => Close();
 
     private void Save(object sender, RoutedEventArgs e)
@@ -100,6 +137,7 @@ public partial class EditorWindow : Window
         try
         {
             _commit(Model.Result(), Model.CanSetStartup ? Model.Startup : null);
+            if (_chosen) _music?.Select(_choice);
             Close();
         }
         catch (Exception ex)

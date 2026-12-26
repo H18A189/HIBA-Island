@@ -25,7 +25,7 @@ internal sealed partial class Scenes
         FrameworkElement header;
         if (expanded)
         {
-            cover.Width = cover.Height = 248;
+            cover.Width = cover.Height = 238;
             cover.CornerRadius = new(17);
             source.Width = title.Width = artist.Width = inner;
             title.FontSize = 21;
@@ -37,40 +37,15 @@ internal sealed partial class Scenes
             header = Col(8, Center(cover), Col(4, source, title, artist));
         }
         else header = Row(10, cover, Col(1, source, title, artist));
-        var player = new ContextMenu();
-        player.Opened += (_, _) => vm.SetPlayerPicker(true);
-        player.Closed += (_, _) => vm.SetPlayerPicker(false);
-        void OpenChooser()
-        {
-            player.Items.Clear();
-            void Option(string caption, Player? item, bool selected)
-            {
-                var choice = new MenuItem { Header = caption, IsChecked = selected };
-                choice.Click += (_, _) => music.Select(item);
-                player.Items.Add(choice);
-            }
-            Option("Авто · Яндекс Музыка", null, music.Auto);
-            foreach (var item in music.Players)
-                Option(item.Name + (item.Playing ? " · играет" : "") + "  " + item.Id, item,
-                    !music.Auto && item == music.Selected);
-            var open = new MenuItem { Header = "Открыть Яндекс Музыку" };
-            open.Click += (_, _) => music.Launch();
-            player.Items.Add(open);
-            player.PlacementTarget = card;
-            player.IsOpen = true;
-        }
-
         void Open()
         {
-            if (expanded) { OpenChooser(); return; }
-            if (music.Current == null && !music.Auto) { OpenChooser(); return; }
+            if (music.Current == null && !music.Auto) { vm.Events.Edit(); return; }
             if (music.Current == null) { music.Launch(); return; }
             vm.Events.Post(Notice.For(Modules["music"].Descriptor));
         }
         if (!expanded) surface.Children.Add(Button(new Border(), "Музыкальный плеер", Open, null));
-        var top = Button(header, expanded ? "Выбрать плеер" : "Яндекс Музыка", Open, null);
+        FrameworkElement top = expanded ? header : Button(header, "Яндекс Музыка", Open, null);
         top.Width = inner;
-        var select = Mini("Sliders", "Выбрать плеер", OpenChooser, 30);
         var progress = Box(null, inner, 5, "Bar", 3);
         var fill = Box(null, inner, 5, "Fill", 3);
         var transform = new ScaleTransform(0, 1);
@@ -85,6 +60,8 @@ internal sealed partial class Scenes
         };
         var time = Text("", 11, "Muted");
         time.IsHitTestVisible = false;
+        time.TextAlignment = TextAlignment.Right;
+        time.FontSize = expanded ? 12 : 10;
         if (expanded)
         {
             time.Foreground = Brushes.WhiteSmoke;
@@ -93,7 +70,12 @@ internal sealed partial class Scenes
         }
         Button Command(string name, string label)
         {
-            var b = Mini(name, label, () => music.Command(name), 30);
+            bool main = name is "Play" or "Pause";
+            double size = main ? (expanded ? 54 : 38) : (expanded ? 42 : 32);
+            double glyph = main ? size * .5 : size * .53;
+            var b = Button(Center(Icon(name, main ? "OnAccent" : "Ink", glyph)),
+                label, () => music.Command(name), main ? "Mint" : "Chip");
+            b.Width = b.Height = size;
             b.IsEnabledChanged += (_, _) => b.Opacity = b.IsEnabled ? 1 : .35;
             return b;
         }
@@ -101,16 +83,62 @@ internal sealed partial class Scenes
         var play = Command("Play", "Воспроизвести");
         var pause = Command("Pause", "Пауза");
         var next = Command("Next", "Следующий трек");
-        var controls = Row(6, prev, new Grid { Children = { play, pause } }, next, select);
-        var transport = Ends(controls, time);
-        transport.Width = inner;
-        var body = tall ? Col(8, top, seek, transport) : Col(0, top);
-        if (!tall)
+        var shuffle = Command("Shuffle", "Вперемешку");
+        shuffle.HorizontalAlignment = HorizontalAlignment.Left;
+        time.HorizontalAlignment = HorizontalAlignment.Right;
+        var controls = Center(Row(expanded ? 9 : 8, prev, new Grid { Children = { play, pause } }, next));
+        var transport = new Grid { Width = inner, Children = { shuffle, controls, time } };
+
+        var volume = new Slider
         {
-            top.Width = inner - 36;
-            foreach (var label in new[] { source, title, artist }) label.Width -= 36;
-            body = Col(0, Row(6, top, select));
+            Style = (Style)Application.Current.FindResource("LevelSlider"), Minimum = 0, Maximum = 100,
+            TickFrequency = 1, Margin = new(0), Width = inner - 90, Focusable = false,
+            IsEnabled = false, Cursor = Cursors.Hand
+        };
+        System.Windows.Automation.AutomationProperties.SetName(volume, "Громкость плеера");
+        var amount = Text("—", 11, "Muted");
+        amount.Width = 36;
+        amount.TextAlignment = TextAlignment.Right;
+        if (expanded) amount.Foreground = Brushes.WhiteSmoke;
+        var volumeRow = Row(9, new Grid { Width = 36, Children = { Center(Icon("Speaker", "Muted", 20)) } }, volume, amount);
+        amount.TextAlignment = TextAlignment.Center;
+        SystemModules.PlayerChannel? channel = null;
+        string? lastSource = null;
+        bool updating = false;
+        long refreshAt = 0;
+        var write = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        void ReadLevel()
+        {
+            if (!tall || !card.IsVisible || !card.IsLoaded) return;
+            var id = music.Selected?.Id;
+            if (id == lastSource && (volume.IsMouseCaptureWithin || write.IsEnabled ||
+                Environment.TickCount64 < refreshAt)) return;
+            write.Stop();
+            lastSource = id;
+            refreshAt = Environment.TickCount64 + 1800;
+            channel = Modules.PlayerAudio(id);
+            updating = true;
+            volume.IsEnabled = channel != null;
+            volume.Value = channel?.Session.Level ?? 0;
+            amount.Text = channel == null ? "—" : $"{channel.Session.Level}%";
+            volumeRow.Opacity = channel == null ? .45 : 1;
+            volumeRow.ToolTip = channel == null ? "Нет отдельной аудиосессии плеера" :
+                $"Громкость приложения {channel.Session.Name}" + (channel.Session.Muted ? " · звук выключен" : "");
+            updating = false;
         }
+        volume.ValueChanged += (_, _) =>
+        {
+            if (updating || channel == null || music.Selected?.Id != channel.Source) return;
+            amount.Text = $"{volume.Value:F0}%";
+            if (!write.IsEnabled) write.Start();
+        };
+        write.Tick += (_, _) =>
+        {
+            write.Stop();
+            if (channel == null || music.Selected?.Id != channel.Source) return;
+            if (!Modules.SetPlayerVolume(channel, (int)Math.Round(volume.Value))) refreshAt = 0;
+        };
+        var body = tall ? Col(expanded ? 9 : 3, top, seek, transport, volumeRow) : Col(0, top);
         var hint = Label("", 492, 13, "Mint", true);
         var karaoke = expanded ? new KaraokeView() : null;
         var message = Text("", 21, "Ink", true);
@@ -153,7 +181,7 @@ internal sealed partial class Scenes
             double seconds = position ? track!.Seconds(DateTimeOffset.UtcNow) : 0;
             double length = track?.Duration ?? 0;
             transform.ScaleX = length > 0 ? Math.Clamp(seconds / length, 0, 1) : 0;
-            time.Text = track == null ? "" : (position ? Format(seconds) : "—") + " / " + (length > 0 ? Format(length) : "—");
+            time.Text = track == null ? "" : (position ? Format(seconds) : "—") + "\n" + (length > 0 ? Format(length) : "—");
             if (!expanded) return;
             karaoke!.Sync(position ? seconds : null, length);
         }
@@ -193,6 +221,12 @@ internal sealed partial class Scenes
             import.IsEnabled = track != null;
             prev.IsEnabled = track?.Previous == true;
             next.IsEnabled = track?.Next == true;
+            shuffle.IsEnabled = track != null && music.CanShuffle && !music.ShuffleBusy;
+            shuffle.Background = Brush(music.Shuffled == true ? "Mint" : "Chip");
+            shuffle.ToolTip = !music.CanShuffle ? "Плеер не поддерживает перемешивание" :
+                music.Shuffled == true ? "Отключить перемешивание" : "Вперемешку";
+            System.Windows.Automation.AutomationProperties.SetHelpText(shuffle, shuffle.ToolTip.ToString());
+            ReadLevel();
             play.Visibility = track?.Playing == true ? Visibility.Collapsed : Visibility.Visible;
             pause.Visibility = track?.Playing == true ? Visibility.Visible : Visibility.Collapsed;
             play.IsEnabled = track?.Play == true;
@@ -207,7 +241,7 @@ internal sealed partial class Scenes
         clock.Tick += (_, _) => Tick();
         card.Loaded += (_, _) => { music.Changed += Refresh; Refresh(); };
         card.IsVisibleChanged += (_, _) => { if (card.IsVisible) Refresh(); else clock.Stop(); };
-        card.Unloaded += (_, _) => { clock.Stop(); music.Changed -= Refresh; player.IsOpen = false; };
+        card.Unloaded += (_, _) => { clock.Stop(); write.Stop(); music.Changed -= Refresh; channel = null; lastSource = null; };
         return card;
     }
 }

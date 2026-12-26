@@ -38,6 +38,9 @@ internal sealed class MusicService
     public Player[] Players { get; private set; } = [];
     public Player? Selected { get; private set; }
     public bool Auto => _manual == null;
+    internal bool CanShuffle { get; private set; }
+    internal bool? Shuffled { get; private set; }
+    internal bool ShuffleBusy { get; private set; }
     public Track? Current { get; private set; }
     public BitmapSource? Cover { get; private set; }
     public Color[] Swatches { get; private set; } = [];
@@ -103,6 +106,8 @@ internal sealed class MusicService
         _imported = false;
         LyricSource = "";
         Current = null;
+        CanShuffle = false;
+        Shuffled = null;
         PlainText = "";
         Swatches = [];
         Lines = [];
@@ -270,6 +275,8 @@ internal sealed class MusicService
             if (key != Current?.Id) ResetTrack();
             var info = s.GetPlaybackInfo();
             var c = info.Controls;
+            CanShuffle = c.IsShuffleEnabled || IsYandex(best.Player.Id, null);
+            Shuffled = c.IsShuffleEnabled ? info.IsShuffleActive : null;
             GlobalSystemMediaTransportControlsSessionTimelineProperties? t;
             try { t = s.GetTimelineProperties(); }
             catch (Exception) { t = null; }
@@ -370,6 +377,43 @@ internal sealed class MusicService
     public async void Command(string action, double ratio = 0)
     {
         if (!_visible || Selected?.Session is not { } session || Current is not { } track) return;
+        if (action == "Shuffle")
+        {
+            if (!CanShuffle || ShuffleBusy) return;
+            ShuffleBusy = true;
+            Changed?.Invoke();
+            string message = "";
+            try
+            {
+                var playback = session.GetPlaybackInfo();
+                if (playback.Controls.IsShuffleEnabled)
+                {
+                    bool on = !(playback.IsShuffleActive ?? false);
+                    message = await session.TryChangeShuffleActiveAsync(on) ? "" : "Плеер отклонил перемешивание";
+                }
+                else if (IsYandex(session.SourceAppUserModelId, null))
+                {
+                    var result = await Task.Run(() => YandexShuffle.Access(true));
+                    message = !result.Available ? "Откройте плейлист в окне Яндекс Музыки" :
+                        result.Active == null ? "Команда отправлена в Яндекс Музыку" :
+                        result.Active.Value ? "Перемешивание включено" : "Перемешивание выключено";
+                }
+                else message = "Плеер не поддерживает перемешивание";
+                if (Current?.Id == track.Id) Feedback = message;
+            }
+            catch (Exception) { if (Current?.Id == track.Id) Feedback = message = "Перемешивание недоступно"; }
+            finally { ShuffleBusy = false; Changed?.Invoke(); Read(); }
+            if (message.Length > 0)
+            {
+                await Task.Delay(3500);
+                if (Current?.Id == track.Id && Feedback == message && !ShuffleBusy)
+                {
+                    Feedback = "";
+                    Changed?.Invoke();
+                }
+            }
+            return;
+        }
         try
         {
             var info = session.GetPlaybackInfo();
