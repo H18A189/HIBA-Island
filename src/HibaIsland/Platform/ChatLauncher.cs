@@ -11,6 +11,18 @@ internal static class ChatLauncher
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
 
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+    private static async Task<bool> SwitchToCodex(nint hwnd)
+    {
+        for (int i = 0; i < 12 && Desktop.GetForegroundWindow() != hwnd; i++) await Task.Delay(50);
+        if (Desktop.GetForegroundWindow() != hwnd || IsIconic(hwnd) ||
+            new[] { 16,17,18,91,92 }.Any(key => GetAsyncKeyState(key) < 0)) return false;
+        // Documented Windows shortcut. Never type a prompt or submit a chat.
+        System.Windows.Forms.SendKeys.SendWait("%3");
+        return true;
+    }
+
     internal static async Task<string> Open(ChatTarget target)
     {
         const string family = "OpenAI.Codex_2p2nqsd0c76g0";
@@ -29,7 +41,7 @@ internal static class ChatLauncher
         {
             try
             {
-                foreach (var name in target == ChatTarget.Codex ? new[] { "Codex", "ChatGPT" } : new[] { "ChatGPT" })
+                foreach (var name in new[] { "ChatGPT" })
                 {
                     foreach (var p in Process.GetProcessesByName(name))
                     {
@@ -40,7 +52,10 @@ internal static class ChatLauncher
                             if (target == ChatTarget.Codex && !path.Contains("OpenAI.Codex_", StringComparison.OrdinalIgnoreCase)) continue;
                             var hwnd = p.MainWindowHandle;
                             if (IsIconic(hwnd)) ShowWindowAsync(hwnd, 9);
-                            return SetForegroundWindow(hwnd) ? "Клиент открыт" : "Перейдите в окно ChatGPT";
+                            bool focused = SetForegroundWindow(hwnd);
+                            if (target != ChatTarget.Codex) return focused ? "Клиент открыт" : "Перейдите в окно ChatGPT";
+                            if (await SwitchToCodex(hwnd)) return "Команда Codex отправлена";
+                            return await Web(target);
                         }
                     }
                 }
@@ -50,11 +65,30 @@ internal static class ChatLauncher
                 {
                     var entries = await app.Package.GetAppListEntriesAsync();
                     var entry = entries.FirstOrDefault(e => e.AppUserModelId == appId);
-                    if (entry != null && await entry.LaunchAsync()) return "Клиент открыт";
+                    if (entry != null && await entry.LaunchAsync())
+                    {
+                        if (target != ChatTarget.Codex) return "Клиент открыт";
+                        for (int i = 0; i < 24; i++)
+                        {
+                            await Task.Delay(250);
+                            foreach (var window in Process.GetProcessesByName("ChatGPT"))
+                            {
+                                using (window)
+                                    if (window.MainWindowHandle != 0 && window.MainWindowHandle == Desktop.GetForegroundWindow()
+                                        && window.MainModule?.FileName.Contains(@"\WindowsApps\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase) == true
+                                        && await SwitchToCodex(window.MainWindowHandle)) return "Команда Codex отправлена";
+                            }
+                        }
+                    }
                 }
             }
             catch (Exception) { /* Package absent or inaccessible. */ }
         }
+        return await Web(target);
+    }
+
+    private static async Task<string> Web(ChatTarget target)
+    {
         try
         {
             var url = target == ChatTarget.Codex ? "https://chatgpt.com/codex" : "https://chatgpt.com/";
