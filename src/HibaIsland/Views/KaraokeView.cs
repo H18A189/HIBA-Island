@@ -48,11 +48,12 @@ internal sealed class KaraokeView : Grid
         Height = ViewHeight;
         ClipToBounds = true;
         Background = Brushes.Transparent;
+        // Relative bounds include offscreen lyrics. Keep both fades fixed to the viewport.
         OpacityMask = new LinearGradientBrush(new GradientStopCollection
         {
             new(Colors.Transparent, 0), new(Colors.White, .12),
             new(Colors.White, .88), new(Colors.Transparent, 1)
-        }, new Point(0, 0), new Point(0, 1));
+        }, new Point(0, 0), new Point(0, ViewHeight)) { MappingMode = BrushMappingMode.Absolute };
         _viewport.RenderTransform = _offset;
         _viewport.Children.Add(_strip);
         _word.Width = ViewWidth;

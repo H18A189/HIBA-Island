@@ -24,6 +24,22 @@ internal static partial class Program
             view.Arrange(new Rect(0, 0, view.Width, view.Height));
             view.UpdateLayout();
         }
+        view.Document(Enumerable.Range(0, 60).Select(i => new Lyric(i * 2000, "Bright test")).ToArray(), "");
+        Arrange();
+        async Task<int> Peak(int line)
+        {
+            view.Sync(line * 2 + .3);
+            await Task.Delay(420);
+            Arrange();
+            var frame = new RenderTargetBitmap(606, 414, 96, 96, PixelFormats.Pbgra32);
+            frame.Render(view);
+            var pixels = new byte[120 * 38 * 4];
+            frame.CopyPixels(new Int32Rect(0, 188, 120, 38), pixels, 120 * 4, 0);
+            return pixels.Where((_, i) => i % 4 == 2).Max();
+        }
+        var peaks = new[] { await Peak(0), await Peak(1), await Peak(30), await Peak(58), await Peak(59) };
+        Check(peaks.Min() >= 250 && peaks.Max() - peaks.Min() <= 2,
+            "Active word brightness across the song: " + string.Join(", ", peaks));
         Lyric[] lines = [new(0, "A"), new(1000, "B"), new(2000, ""), new(3000, ""),
             new(4000, new string('W', 94)), new(5000, "D"), new(6000, "E"), new(7000, "F")];
         view.Document(lines, "");
