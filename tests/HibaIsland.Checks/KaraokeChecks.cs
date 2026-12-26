@@ -36,10 +36,10 @@ internal static partial class Program
             view.Sync(line * 2 + .3);
             await Task.Delay(420);
             Arrange();
-            var frame = new RenderTargetBitmap(606, 414, 96, 96, PixelFormats.Pbgra32);
+            var frame = new RenderTargetBitmap((int)view.Width, (int)view.Height, 96, 96, PixelFormats.Pbgra32);
             frame.Render(view);
             var pixels = new byte[120 * 38 * 4];
-            frame.CopyPixels(new Int32Rect(0, 188, 120, 38), pixels, 120 * 4, 0);
+            frame.CopyPixels(new Int32Rect(0, (int)view.Height / 2 - 19, 120, 38), pixels, 120 * 4, 0);
             return pixels.Where((_, i) => i % 4 == 2).Max();
         }
         var peaks = new[] { await Peak(0), await Peak(1), await Peak(30), await Peak(58), await Peak(59) };

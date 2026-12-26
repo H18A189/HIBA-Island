@@ -152,18 +152,31 @@ internal sealed partial class Scenes
             var dialog = new OpenFileDialog { Filter = "Синхронный текст (*.lrc)|*.lrc", CheckFileExists = true };
             if (dialog.ShowDialog(Window.GetWindow(card)) == true) music.Import(dialog.FileName, track.Id);
         }
-        var import = ActionButton("Импорт LRC", Import, 112);
+        MenuItem? import = null;
         if (expanded)
         {
             var back = ActionButton("Назад", vm.State.Dismiss, 74);
             hint.Foreground = message.Foreground = Brushes.WhiteSmoke;
             hint.Opacity = .82;
-            var lyrics = new Grid { Width = KaraokeView.ViewWidth, Height = KaraokeView.ViewHeight };
+            import = new MenuItem { Header = "Импорт LRC" };
+            import.Click += (_, _) => Import();
+            var openLyrics = new MenuItem { Header = "Текст в Яндекс Музыке" };
+            openLyrics.Click += (_, _) => music.Launch();
+            var menu = new ContextMenu { Items = { import, openLyrics } };
+            var lyrics = new Grid { Width = KaraokeView.ViewWidth, Height = KaraokeView.ViewHeight,
+                Background = Brushes.Transparent, ContextMenu = menu };
+            lyrics.MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                menu.PlacementTarget = lyrics;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                menu.IsOpen = true;
+            };
+            lyrics.Unloaded += (_, _) => menu.IsOpen = false;
             lyrics.Children.Add(karaoke!);
             lyrics.Children.Add(status);
             var heading = Ends(hint, back);
-            var right = Col(7, heading, lyrics, Row(8, import,
-                ActionButton("Текст в Яндекс Музыке", music.Launch, 174)));
+            var right = Col(7, heading, lyrics);
             var left = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(64, 0, 0, 0)),
@@ -221,7 +234,7 @@ internal sealed partial class Scenes
                     $"Караоке   ·   {music.LyricSource}" + (music.Lines.Any(l => l.Words == null &&
                         !string.IsNullOrWhiteSpace(l.Text)) ? "   ·   примерный ритм" : "   ·   по словам");
             }
-            import.IsEnabled = track != null;
+            if (import != null) import.IsEnabled = track != null;
             prev.IsEnabled = track?.Previous == true;
             next.IsEnabled = track?.Next == true;
             shuffle.IsEnabled = track != null && music.CanShuffle && !music.ShuffleBusy;

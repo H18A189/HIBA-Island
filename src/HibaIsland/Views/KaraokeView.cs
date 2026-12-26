@@ -8,7 +8,7 @@ namespace HibaIsland.Views;
 // the emphasis of the lines near the old and new playhead.
 internal sealed class KaraokeView : Grid
 {
-    internal const double ViewWidth = 606, ViewHeight = 414;
+    internal const double ViewWidth = 606, ViewHeight = 450;
     private readonly TranslateTransform _offset = new();
     private readonly DropShadowEffect _highlight = new()
     {

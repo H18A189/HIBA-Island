@@ -7,6 +7,7 @@ internal sealed class MusicEdge : FrameworkElement
     private readonly DispatcherTimer _frames = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
     private readonly PlaybackMeter _meter = new();
     private readonly double[] _bars = new double[6];
+    private double _average, _pulse;
     private readonly Color[] _colors = new Color[3];
     private Color[] _target = [];
     private ImageBrush? _cover, _old;
@@ -33,6 +34,7 @@ internal sealed class MusicEdge : FrameworkElement
         _old = _cover = null;
         _target = [];
         Array.Clear(_bars);
+        _average = _pulse = 0;
         InvalidateVisual();
     }
 
@@ -40,6 +42,7 @@ internal sealed class MusicEdge : FrameworkElement
     {
         _prefs = prefs;
         _small = small;
+        if (_source != source || !playing || !small) _average = _pulse = 0;
         _source = source;
         _playing = playing;
         if (_frames.Interval.TotalMilliseconds != (small ? 50 : 90))
@@ -74,20 +77,30 @@ internal sealed class MusicEdge : FrameworkElement
         _phase = (_phase + _prefs.GlowSpeed / 20000d) % 1;
         if (_target.Length > 0)
             for (int i = 0; i < 3; i++) _colors[i] = Blend(_colors[i], _target[i % _target.Length], .2);
-        if (sound)
-        {
-            double? peak = _meter.Read(_source);
-            double t = Environment.TickCount64 / 1000d;
-            for (int i = _bars.Length - 1; i >= 0; i--)
-            {
-                double next = peak.HasValue ? (i == 0 ? Math.Sqrt(Math.Clamp(peak.Value, 0, 1)) : _bars[i-1])
-                    : .45 + .25 * Math.Sin(t * (6 + i) + i * 2) + .17 * Math.Sin(t * 11 + i);
-                _bars[i] += (next - _bars[i]) * (peak.HasValue ? .85 : .55);
-            }
-        }
+        if (sound) UpdateBars(_meter.Read(_source), Environment.TickCount64 / 1000d);
         _frames.IsEnabled = sound || _light > 0 || _level > 0;
         if (!_frames.IsEnabled) _old = null;
         InvalidateVisual();
+    }
+
+    internal ReadOnlySpan<double> UpdateBars(double? peak, double time)
+    {
+        // Core Audio reports one peak for the entire player. Accentuate a rise
+        // above the recent level, leaving headroom even on heavily limited tracks.
+        double sample = Math.Clamp(peak ?? 0, 0, 1);
+        if (_average == 0) _average = sample;
+        double rise = Math.Clamp((sample - _average) / Math.Max(.0001, _average), 0, 1);
+        _average += (sample - _average) * .075;
+        _pulse = Math.Max(rise, _pulse * .69);
+        for (int i = 0; i < _bars.Length; i++)
+        {
+            double wave = .5 + .32 * Math.Sin(time * 8.2 + i * 2.1 + .4 * Math.Sin(time * 2 + i))
+                + .18 * Math.Sin(time * 4.7 - i * 1.27);
+            double shape = 1 - .12 * Math.Abs(i - 2.5);
+            double target = shape * (.09 + .62 * wave + _pulse * (.36 - .14 * wave));
+            _bars[i] += (target - _bars[i]) * (target > _bars[i] ? .63 : .42);
+        }
+        return _bars;
     }
 
     protected override void OnRender(DrawingContext dc)

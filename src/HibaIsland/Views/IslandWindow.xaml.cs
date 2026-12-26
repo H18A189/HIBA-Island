@@ -72,7 +72,7 @@ public partial class IslandWindow : Window
             ScheduleCollapse();
         };
         HitZone.IsMouseCaptureWithinChanged += (_, _) => ScheduleCollapse();
-        HitZone.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; vm.Events.Edit(); };
+        HitZone.MouseRightButtonUp += (_, e) => { e.Handled = true; vm.Events.Edit(); };
         HitZone.PreviewMouseDown += (_, e) =>
         {
             if (e.ChangedButton == MouseButton.Left && vm.State.Mode is Mode.Idle or Mode.Compact)

@@ -110,6 +110,7 @@ internal static partial class Program
 
     private static async Task CheckMusic()
     {
+        CheckBarMotion();
         var state = new IslandState();
         state.ConfigureIdle(true);
         state.SetPlayback(true);
@@ -193,6 +194,8 @@ internal static partial class Program
         await Task.Delay(350);
         // Live metadata can arrive during this fixture. Use a separate visual for the synthetic cover.
         var host = (Grid)island.Surface;
+        var liveEdge = Descendants<MusicEdge>(host).Single();
+        liveEdge.Visibility = Visibility.Hidden;
         var visual = new MusicEdge { Corners = new CornerRadius(22) };
         host.Children.Add(visual);
         prefs.GlowBrightness = 100;
@@ -202,6 +205,7 @@ internal static partial class Program
         Save(island, "music-glow-fixture");
         visual.Stop();
         host.Children.Remove(visual);
+        liveEdge.Visibility = Visibility.Visible;
         vm.State.Toggle();
         await Task.Delay(2200);
         var music = services.Music;
@@ -258,6 +262,9 @@ internal static partial class Program
             Check(music.Lines.Length == 3, "Local LRC import");
             await Task.Delay(200);
             var viewport = Descendants<KaraokeView>(stage).Single();
+            Check(!buttons.Any(b => AutomationProperties.GetName(b) is "Импорт LRC" or "Текст в Яндекс Музыке") &&
+                viewport.Parent is Grid { ContextMenu.Items.Count: 2 } && viewport.ActualHeight >= 450,
+                "Lyrics use freed space and reserve both actions for the context menu");
             var preview = new[] { "Проба звука", "Вступление", "Начинается новая часть",
                 "Длинная строка переносится и оставляет место следующей", "Текущая строка по центру",
                 "Здесь продолжается куплет", "Плавный переход", "Завершение" };
@@ -290,5 +297,32 @@ internal static partial class Program
         Check(!services["music"].Running && music.Current == null && music.Lines.Length == 0, "Disabled player releases data");
         island.Close();
         Check(Errors.Count == 0, "No module failures");
+    }
+
+    private static void CheckBarMotion()
+    {
+        var loud = new MusicEdge();
+        var quiet = new MusicEdge();
+        var low = Enumerable.Repeat(1d, 6).ToArray();
+        var high = new double[6];
+        for (int frame = 0; frame < 200; frame++)
+        {
+            var a = loud.UpdateBars(1, frame * .05);
+            var b = quiet.UpdateBars(.01, frame * .05);
+            if (frame < 20) continue;
+            if (a.ToArray().Max() - a.ToArray().Min() < .09)
+                throw new InvalidOperationException("Bars aligned at frame " + frame);
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (Math.Abs(a[i] - b[i]) > .001) throw new InvalidOperationException("Volume bias");
+                low[i] = Math.Min(low[i], a[i]);
+                high[i] = Math.Max(high[i], a[i]);
+            }
+        }
+        Check(high.Max() < .7 && high.Zip(low, (h, l) => h - l).Min() > .25,
+            $"Bars retain motion at 1% and 100% input, height range {(.16 + .84 * low.Min()):P0}–{(.16 + .84 * high.Max()):P0}");
+        var steady = loud.UpdateBars(1, 10);
+        var beat = quiet.UpdateBars(.04, 10);
+        Check(beat[2] > steady[2] && beat[2] < .9, "Relative transient accents the bars without saturation");
     }
 }
